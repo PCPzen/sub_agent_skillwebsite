@@ -1,0 +1,44 @@
+{
+  "agents": {
+    "requirements-analyst": ["docs/01-requirements/**"],
+    "researcher": ["docs/00-research/**"],
+    "solution-architect": ["docs/02-architecture/**", "docs/contracts/api.*", "docs/contracts/db.*", "docs/DECISIONS.md", "src/types/**"],
+    "diagram-designer": ["docs/diagrams/**"],
+    "ux-ui-designer": ["docs/03-design/**", "docs/contracts/design-tokens.*", "DESIGN.md", "public/assets/icons/**", "public/favicon.ico"],
+    "content-seo-writer": ["docs/04-content/**", "content/**", "i18n/messages/**", "public/images/**"],
+    "frontend-dev": ["src/app/**", "src/pages/**", "src/layouts/**", "src/components/**", "src/features/**", "src/styles/**", "src/mocks/**", "src/hooks/**", "src/lib/**", "src/client/**", "src/store/**", "src/assets/**", "index.html", "public/fonts/**", "public/*.txt", "public/*.xml", "public/*.webmanifest", "public/manifest.json"],
+    "backend-dev": ["src/server/**", "src/api/**", "src/app/api/**", "src/db/**", "prisma/**", "db/**", "drizzle/**", "migrations/**"],
+    "qa-tester": ["tests/**", "e2e/**", "docs/05-qa/**", "__tests__/**"],
+    "security-reviewer": ["docs/06-security/**"],
+    "a11y-perf-auditor": ["docs/07-audits/**"],
+    "design-critic": ["docs/10-design-review/**", ".webteam/screens/**"],
+    "code-reviewer": ["docs/08-reviews/**"],
+    "devops-engineer": [".github/**", "Dockerfile", ".dockerignore", "docker-compose*.yml", "deploy/**", "docs/09-ops/**", "vercel.json", "netlify.toml", "wrangler.toml"],
+    "gate-verifier": ["docs/11-verification/**"],
+    "debugger": ["src/**", "tests/**", "e2e/**", "prisma/**", "db/**", "migrations/**", "docs/05-qa/bugs/**"]
+  },
+  "orchestrator": [
+    "docs/handoffs/**", "docs/context/**", "docs/gates/**", "docs/TASKS.md", "docs/STATUS.md", "docs/RETRO.md",
+    "docs/templates/**", "docs/PROTOCOL.md", "docs/LESSONS.md", "PRODUCT.md", "README.md"
+  ],
+  "exclusive": [
+    {"globs": ["src/app/api/**", "src/server/**", "src/api/**", "prisma/**", "db/**", "migrations/**", "drizzle/**"], "only": ["backend-dev", "debugger", "solution-architect"]}
+  ],
+  "shared": [
+    {"globs": ["package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock"], "agents": ["solution-architect", "frontend-dev", "backend-dev", "devops-engineer", "debugger", "qa-tester"]},
+    {"globs": ["tsconfig*.json", "**/*.config.{js,ts,mjs,cjs,json}", ".eslintrc*", ".prettierrc*", ".editorconfig", ".gitignore", ".nvmrc", ".npmrc"], "agents": ["solution-architect", "frontend-dev", "devops-engineer", "qa-tester", "debugger"]},
+    {"globs": [".env.example"], "agents": ["solution-architect", "frontend-dev", "backend-dev", "devops-engineer"]},
+    {"globs": ["webteam.config.json"], "agents": ["solution-architect", "devops-engineer"]},
+    {"globs": ["docs/contracts/CHANGELOG.md"], "agents": ["solution-architect", "ux-ui-designer"]},
+    {"globs": ["docs/LESSONS.md"], "agents": ["debugger"]},
+    {"globs": [".impeccable/**"], "agents": ["ux-ui-designer", "design-critic", "frontend-dev"]},
+    {"globs": ["README.md"], "agents": ["devops-engineer", "content-seo-writer"]}
+  ],
+  "global_deny": [".git/**", ".env", ".env.*", "**/node_modules/**", ".webteam/tools/**", ".webteam/ownership.json", ".webteam/gates.json", ".webteam/state/**", ".agents/**", ".agent/**", ".claude/**"],
+  "global_deny_except": [".env.example"],
+  "audit_ignore": [
+    "docs/handoffs/**", "docs/context/**", "docs/gates/**", "docs/TASKS.md", "docs/STATUS.md", "docs/RETRO.md", "PRODUCT.md",
+    "docs/PROTOCOL.md", "docs/templates/**", ".webteam/**", ".impeccable/**", ".agents/**", ".agent/**", ".claude/**",
+    "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock", "docs/11-verification/**"
+  ]
+}

@@ -1,0 +1,140 @@
+{
+  "mode_gates": {
+    "lean": ["G0", "G1", "G3", "G4", "G6", "G9"],
+    "full": ["G0", "G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8", "G9"],
+    "bugfix": ["BF"]
+  },
+  "gates": {
+    "G0": {
+      "title": "Intake: product truth captured",
+      "checks": [
+        {"type": "files", "name": "PRODUCT.md exists (impeccable init)", "paths": ["PRODUCT.md"], "min_bytes": 200},
+        {"type": "files", "name": "status + task board", "paths": ["docs/STATUS.md", "docs/TASKS.md"], "min_bytes": 10}
+      ]
+    },
+    "G1": {
+      "title": "Requirements",
+      "checks": [
+        {"type": "files", "name": "PRD set", "paths": ["docs/01-requirements/PRD.md", "docs/01-requirements/user-stories.md", "docs/01-requirements/pages.md", "docs/01-requirements/glossary.md"], "min_bytes": 150},
+        {"type": "handoffs", "name": "requirements handoff valid", "agents": ["requirements-analyst"]},
+        {"type": "handoffs", "name": "research handoff valid (if used)", "agents": ["researcher"], "optional_agents": ["researcher"]}
+      ]
+    },
+    "G2": {
+      "title": "Architecture, contracts, diagrams",
+      "modes": ["full"],
+      "checks": [
+        {"type": "files", "name": "contracts + decisions", "paths": ["docs/contracts/api.*", "docs/contracts/db.*", "docs/DECISIONS.md", "docs/02-architecture/*.md"], "min_bytes": 150},
+        {"type": "files", "name": "diagram sources", "paths": ["docs/diagrams/*.mmd"], "min_bytes": 30},
+        {"type": "config_keys", "name": "project commands configured", "keys": ["lint", "build", "test"]},
+        {"type": "cmd", "name": "OpenAPI lint", "key": "contract_lint", "optional": true},
+        {"type": "typegen", "name": "generated types exist and match contract"},
+        {"type": "handoffs", "name": "architecture handoffs valid", "agents": ["solution-architect", "diagram-designer"]},
+        {"type": "ownership", "name": "ownership audit"}
+      ]
+    },
+    "G3": {
+      "title": "Design (anti-slop gate) + content",
+      "checks": [
+        {"type": "files", "name": "design package", "paths": ["DESIGN.md", "docs/03-design/components.md", "docs/contracts/design-tokens.*", "docs/03-design/prototypes/*.html"], "min_bytes": 150},
+        {"type": "files", "name": "content package", "paths": ["docs/04-content/seo.md", "i18n/messages/*.json"], "min_bytes": 30},
+        {"type": "i18n", "name": "locale key parity", "mode": "parity"},
+        {"type": "forbid", "name": "no placeholder copy", "globs": ["docs/04-content/**", "content/**", "i18n/messages/**", "docs/03-design/prototypes/**"], "regex": "lorem ipsum|dolor sit amet", "ignore_case": true, "message": "lorem ipsum found"},
+        {"type": "impeccable", "name": "AI-slop detector on prototypes", "dirs_keys": ["prototype_dirs"], "max": 0},
+        {"type": "frontmatter", "name": "design critique: no P0/P1", "file": "docs/10-design-review/critique.md", "max": {"p0": 0, "p1": 0}, "min": {"score_pct": 70}},
+        {"type": "handoffs", "name": "design + content handoffs valid", "agents": ["ux-ui-designer", "content-seo-writer", "design-critic"]},
+        {"type": "ownership", "name": "ownership audit"}
+      ]
+    },
+    "G4": {
+      "title": "Build against contracts",
+      "checks": [
+        {"type": "cmd", "name": "lint", "key": "lint"},
+        {"type": "cmd", "name": "type-check", "key": "typecheck", "optional": true},
+        {"type": "cmd", "name": "unit tests", "key": "test"},
+        {"type": "cmd", "name": "production build", "key": "build"},
+        {"type": "typegen", "name": "contract types not stale", "modes": ["full"]},
+        {"type": "forbid", "name": "no raw colors outside tokens", "globs": ["src/**/*.{ts,tsx,js,jsx,vue,svelte,astro,css,scss,html}"], "allow_globs": ["src/styles/tokens.*", "src/styles/**/tokens.*", "**/tokens.*", "**/*.test.*", "**/*.spec.*"], "regex": "#[0-9a-fA-F]{3,8}\\b|\\brgba?\\(|\\bhsla?\\(", "ignore_line": "token-ok", "message": "raw color literal (use design tokens; append `token-ok` comment if truly intentional)"},
+        {"type": "forbid", "name": "no placeholder copy in code", "globs": ["src/**"], "regex": "lorem ipsum", "ignore_case": true, "message": "lorem ipsum in code"},
+        {"type": "forbid", "name": "no secrets in repo", "globs": ["**/*"], "allow_globs": ["**/*.lock", "package-lock.json", "docs/**"], "regex": "AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|ghp_[A-Za-z0-9]{30,}|sk_live_[A-Za-z0-9]{16,}|xox[bp]-[A-Za-z0-9-]{20,}", "message": "possible secret"},
+        {"type": "forbid", "name": "ts suppressions (review)", "globs": ["src/**/*.{ts,tsx}"], "regex": "@ts-ignore|@ts-nocheck|eslint-disable(?!-next-line)", "severity": "WARN", "message": "suppressed checks"},
+        {"type": "i18n", "name": "i18n keys used = keys defined", "mode": "coverage"},
+        {"type": "impeccable", "name": "AI-slop detector on built UI", "dirs_keys": ["ui_dirs"], "max": 0},
+        {"type": "handoffs", "name": "frontend handoff valid", "agents": ["frontend-dev"]},
+        {"type": "handoffs", "name": "backend + devops handoffs valid", "agents": ["backend-dev", "devops-engineer"], "modes": ["full"]},
+        {"type": "contract_log", "name": "contract amendments within budget", "modes": ["full"]},
+        {"type": "ownership", "name": "ownership audit (strict)"}
+      ]
+    },
+    "G5": {
+      "title": "Integration (mocks off)",
+      "modes": ["full"],
+      "checks": [
+        {"type": "cmd", "name": "unit tests", "key": "test"},
+        {"type": "cmd", "name": "production build", "key": "build"},
+        {"type": "cmd", "name": "e2e smoke (api live)", "key": "e2e", "optional": true},
+        {"type": "typegen", "name": "contract types not stale"},
+        {"type": "i18n", "name": "i18n coverage", "mode": "coverage"},
+        {"type": "forbid", "name": "mocks not enabled by default", "globs": [".env.example", "src/**/*.{ts,tsx,js,jsx}"], "regex": "USE_MOCKS\\s*[:=]\\s*['\"]?true", "severity": "WARN", "message": "mocks appear enabled by default"},
+        {"type": "contract_log", "name": "contract amendments within budget"},
+        {"type": "handoffs", "name": "integration handoff valid", "agents": ["frontend-dev"]},
+        {"type": "ownership", "name": "ownership audit (strict)"}
+      ]
+    },
+    "G6": {
+      "title": "Verification (qa, security, a11y/perf, design critique)",
+      "checks": [
+        {"type": "cmd", "name": "e2e", "key": "e2e", "optional": true},
+        {"type": "files", "name": "reports exist", "paths": ["docs/05-qa/report.md", "docs/07-audits/report.md", "docs/10-design-review/critique.md"], "min_bytes": 150},
+        {"type": "files", "name": "security report", "paths": ["docs/06-security/report.md"], "min_bytes": 150, "modes": ["full"]},
+        {"type": "frontmatter", "name": "QA: no open blocker/major", "file": "docs/05-qa/report.md", "max": {"open_s1": 0, "open_s2": 0}},
+        {"type": "frontmatter", "name": "security: no critical/high", "file": "docs/06-security/report.md", "max": {"critical": 0, "high": 0}, "modes": ["full"]},
+        {"type": "frontmatter", "name": "a11y/perf: no failing musts", "file": "docs/07-audits/report.md", "max": {"failing_musts": 0}},
+        {"type": "frontmatter", "name": "built-UI critique: no P0/P1", "file": "docs/10-design-review/critique.md", "max": {"p0": 0, "p1": 0}, "min": {"score_pct": 70}},
+        {"type": "impeccable", "name": "AI-slop detector on built UI", "dirs_keys": ["ui_dirs"], "max": 0},
+        {"type": "bugs", "name": "no unresolved S1/S2 tickets", "severities": ["S1", "S2"]},
+        {"type": "handoffs", "name": "verification handoffs valid", "agents": ["qa-tester", "a11y-perf-auditor", "design-critic"]},
+        {"type": "handoffs", "name": "security handoff valid", "agents": ["security-reviewer"], "modes": ["full"]}
+      ]
+    },
+    "G7": {
+      "title": "Final review",
+      "modes": ["full"],
+      "checks": [
+        {"type": "frontmatter", "name": "review verdict", "file": "docs/08-reviews/review.md", "eq": {"verdict": "APPROVE"}},
+        {"type": "bugs", "name": "all blocker/major closed with lessons", "severities": ["S1", "S2"], "lessons": true},
+        {"type": "lessons_size", "name": "LESSONS.md stays small", "max": 40},
+        {"type": "handoffs", "name": "review handoff valid", "agents": ["code-reviewer"]}
+      ]
+    },
+    "G8": {
+      "title": "Release readiness",
+      "modes": ["full"],
+      "checks": [
+        {"type": "files", "name": "CI workflow", "paths": [".github/workflows/*.yml"], "min_bytes": 60},
+        {"type": "files", "name": "runbook + env template", "paths": ["docs/09-ops/runbook.md", ".env.example"], "min_bytes": 60},
+        {"type": "files", "name": "deploy config", "paths": ["Dockerfile", "vercel.json", "netlify.toml", "wrangler.toml", "deploy/**"], "any_of": true, "min_bytes": 10},
+        {"type": "cmd", "name": "production build", "key": "build"},
+        {"type": "forbid", "name": "no secrets in repo", "globs": ["**/*"], "allow_globs": ["**/*.lock", "package-lock.json", "docs/**"], "regex": "AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|ghp_[A-Za-z0-9]{30,}|sk_live_[A-Za-z0-9]{16,}|xox[bp]-[A-Za-z0-9-]{20,}", "message": "possible secret"},
+        {"type": "handoffs", "name": "devops handoff valid", "agents": ["devops-engineer"]}
+      ]
+    },
+    "G9": {
+      "title": "Post-release smoke + retro",
+      "checks": [
+        {"type": "frontmatter", "name": "smoke test result", "file": "docs/05-qa/smoke.md", "eq": {"result": "PASS"}},
+        {"type": "lessons_size", "name": "LESSONS.md stays small", "max": 40}
+      ]
+    },
+    "BF": {
+      "title": "Bug-fix iteration",
+      "checks": [
+        {"type": "cmd", "name": "lint", "key": "lint", "optional": true},
+        {"type": "cmd", "name": "tests", "key": "test"},
+        {"type": "bugs", "name": "ticket resolved with lesson", "severities": ["S1", "S2", "S3"], "lessons": true},
+        {"type": "handoffs", "name": "debugger handoff valid", "agents": ["debugger"]},
+        {"type": "ownership", "name": "ownership audit (strict)"}
+      ]
+    }
+  }
+}

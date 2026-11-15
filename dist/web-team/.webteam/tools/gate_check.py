@@ -1,0 +1,345 @@
+#!/usr/bin/env python3
+"""
+Executable quality gates.  python3 .webteam/tools/webteam.py gate G4 [--mode full|lean|bugfix] [--checkpoint]
+
+Gate definitions live in .webteam/gates.json; project commands in webteam.config.json.
+Result per check: PASS | FAIL | WARN | SKIP.  Exit 0 only when no FAIL.  A JSON record is written to
+docs/gates/<gate>.json (audit trail the code-reviewer and gate-verifier read instead of prose).
+"""
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ownership_audit  # noqa: E402
+import verify_handoff  # noqa: E402
+from common import (Ownership, clean_list, git, has_commits, is_git, load_config, load_json, matches_any,  # noqa: E402
+                    now_iso, parse_frontmatter, read_text, run_shell, save_json, tail, walk_files)
+
+ADVISORY = {"advisory", "info", "hint"}
+BUG_OPEN = {"OPEN", "IN_PROGRESS", "RESOLVED"}
+
+
+class R:
+    def __init__(self, name, status, detail=""):
+        self.name, self.status, self.detail = name, status, detail
+
+    def d(self):
+        return {"check": self.name, "status": self.status, "detail": self.detail}
+
+
+def _glob_list(root, globs):
+    return sorted({rp for rp, _ in walk_files(root, globs)})
+
+
+# ----------------------------------------------------------------------------- handlers
+def c_files(root, cfg, ck, ctx):
+    missing, thin = [], []
+    if ck.get("any_of"):
+        for pat in ck["paths"]:
+            found = _glob_list(root, [pat])
+            if found and any((root / f).stat().st_size >= ck.get("min_bytes", 20) for f in found):
+                return R(ck["name"], "PASS", f"found {pat}")
+        return R(ck["name"], "FAIL", "none of: " + ", ".join(ck["paths"]))
+    for pat in ck["paths"]:
+        found = _glob_list(root, [pat])
+        if not found:
+            missing.append(pat)
+            continue
+        if all((root / f).stat().st_size < ck.get("min_bytes", 20) for f in found):
+            thin.append(pat)
+    if missing or thin:
+        return R(ck["name"], "FAIL", "missing: " + ", ".join(missing) + ("; empty: " + ", ".join(thin) if thin else ""))
+    return R(ck["name"], "PASS", f"{len(ck['paths'])} path(s) present")
+
+
+def c_handoffs(root, cfg, ck, ctx):
+    errs, warns = [], []
+    for agent in ck["agents"]:
+        files = sorted((root / "docs" / "handoffs").glob(f"*-{agent}.md"))
+        if not files:
+            if ck.get("optional_agents") and agent in ck["optional_agents"]:
+                continue
+            errs.append(f"{agent}: no handoff")
+            continue
+        e, w, fm, _ = verify_handoff.validate_text(files[-1].read_text(encoding="utf-8", errors="replace"))
+        if fm.get("status") != "COMPLETED":
+            errs.append(f"{agent}: status={fm.get('status')}")
+        errs += [f"{agent}: {x}" for x in e]
+        warns += [f"{agent}: {x}" for x in w]
+    if errs:
+        return R(ck["name"], "FAIL", "; ".join(errs[:8]))
+    return R(ck["name"], "WARN" if warns else "PASS", "; ".join(warns[:5]))
+
+
+def c_cmd(root, cfg, ck, ctx):
+    key = ck["key"]
+    cmd = cfg.get("commands", {}).get(key)
+    if not cmd:
+        return R(ck["name"], "SKIP" if ck.get("optional") else "FAIL",
+                 f"commands.{key} is not set in webteam.config.json (solution-architect/devops must define it)")
+    rc, out = run_shell(cmd, root, timeout=ck.get("timeout", 900))
+    return R(ck["name"], "PASS" if rc == 0 else "FAIL", f"`{cmd}` -> exit {rc}" + ("" if rc == 0 else "\n" + tail(out)))
+
+
+def c_forbid(root, cfg, ck, ctx):
+    rx = re.compile(ck["regex"], re.I if ck.get("ignore_case") else 0)
+    allow = ck.get("allow_globs", [])
+    skip_line = re.compile(ck["ignore_line"]) if ck.get("ignore_line") else None
+    hits = []
+    for rp, fp in walk_files(root, ck["globs"]):
+        if allow and matches_any(rp, allow):
+            continue
+        text = read_text(fp) or ""
+        for i, line in enumerate(text.splitlines(), 1):
+            if rx.search(line) and not (skip_line and skip_line.search(line)):
+                hits.append(f"{rp}:{i}")
+                if len(hits) > 40:
+                    break
+    if hits:
+        return R(ck["name"], ck.get("severity", "FAIL"), f"{ck.get('message', 'forbidden pattern')}: " + ", ".join(hits[:10]) +
+                 (f" (+{len(hits) - 10} more)" if len(hits) > 10 else ""))
+    return R(ck["name"], "PASS", "none found")
+
+
+def _flatten(d, prefix=""):
+    out = set()
+    if isinstance(d, dict):
+        for k, v in d.items():
+            out |= _flatten(v, f"{prefix}{k}.")
+    else:
+        out.add(prefix[:-1])
+    return out
+
+
+def c_i18n(root, cfg, ck, ctx):
+    ic = cfg.get("i18n") or {}
+    mglob = ic.get("messages_glob", "i18n/messages/*.json")
+    msgs = {}
+    for rp, fp in walk_files(root, [mglob]):
+        data = load_json(fp)
+        if data is None:
+            return R(ck["name"], "FAIL", f"{rp}: invalid JSON")
+        msgs[Path(rp).stem] = _flatten(data)
+    if not msgs:
+        return R(ck["name"], "FAIL", f"no message files match {mglob}")
+    errs, warns = [], []
+    if len(msgs) > 1:
+        union = set().union(*msgs.values())
+        for loc, keys in msgs.items():
+            miss = sorted(union - keys)
+            if miss:
+                errs.append(f"{loc} lacks {len(miss)} key(s), e.g. {', '.join(miss[:4])}")
+    if ck.get("mode") == "coverage":
+        rx = re.compile(ic.get("key_regex", r"""\b(?:t|\$t|i18n\.t|translate)\(\s*['"]([A-Za-z0-9_.\-]+)['"]"""))
+        used = set()
+        for rp, fp in walk_files(root, ic.get("code_globs", ["src/**/*.{ts,tsx,js,jsx,vue,svelte,astro,html}"])):
+            used |= set(rx.findall(read_text(fp) or ""))
+        union = set().union(*msgs.values())
+        missing = sorted(used - union)
+        if missing:
+            errs.append(f"{len(missing)} key(s) used in code but missing from messages, e.g. {', '.join(missing[:5])}")
+        unused = sorted(union - used)
+        if unused and used:
+            warns.append(f"{len(unused)} message key(s) never referenced statically, e.g. {', '.join(unused[:4])}")
+        if not used:
+            warns.append("no i18n key usage detected: check i18n.key_regex in webteam.config.json")
+    if errs:
+        return R(ck["name"], "FAIL", "; ".join(errs))
+    return R(ck["name"], "WARN" if warns else "PASS", "; ".join(warns) or f"{len(msgs)} locale(s) consistent")
+
+
+def c_impeccable(root, cfg, ck, ctx):
+    ic = cfg.get("impeccable") or {}
+    if ic.get("enabled") is False or ctx.get("skip_impeccable"):
+        return R(ck["name"], "SKIP", "disabled")
+    dirs = []
+    for key in ck.get("dirs_keys", ["ui_dirs"]):
+        dirs += [d for d in cfg.get(key, []) if (root / d).exists()]
+    if not dirs:
+        return R(ck["name"], "SKIP" if ck.get("optional") else "FAIL", f"no existing directory in {ck.get('dirs_keys')}")
+    ver = ic.get("version", "4.8.2")
+    cmd = f"npx --yes impeccable@{ver} detect --json " + " ".join(f'"{d}"' for d in dirs)
+    rc, out = run_shell(cmd, root, timeout=300, env={"DO_NOT_TRACK": "1"})
+    m = re.search(r"(\[\s*[\s\S]*\])\s*$", out)
+    if not m:
+        sev = "FAIL" if ic.get("required", False) else "WARN"
+        return R(ck["name"], sev, "detector did not run (offline or npx unavailable?): " + tail(out, 3))
+    try:
+        findings = json.loads(m.group(1))
+    except ValueError:
+        return R(ck["name"], "WARN", "could not parse detector output")
+    seen, uniq = set(), []
+    for f in findings:
+        k = (f.get("antipattern"), f.get("file"), f.get("snippet"))
+        if k not in seen:
+            seen.add(k)
+            uniq.append(f)
+    hard = [f for f in uniq if str(f.get("severity", "")).lower() not in ADVISORY]
+    if len(hard) > ck.get("max", 0):
+        by = {}
+        for f in hard:
+            by.setdefault(f.get("antipattern"), set()).add(os.path.relpath(f.get("file", ""), root))
+        summary = "; ".join(f"{k} ({', '.join(sorted(v)[:2])})" for k, v in sorted(by.items())[:8])
+        return R(ck["name"], "FAIL", f"{len(hard)} AI-slop finding(s): {summary}. Fix the design (see impeccable craft-floor) "
+                                     "or record a justified ignore via `npx impeccable ignores`.")
+    return R(ck["name"], "PASS", f"0 blocking findings ({len(uniq) - len(hard)} advisory) in {', '.join(dirs)}")
+
+
+def c_ownership(root, cfg, ck, ctx):
+    own = Ownership.load(root)
+    res = ownership_audit.audit(root, own, strict=ck.get("strict", True),
+                                undeclared=(cfg.get("audit") or {}).get("undeclared", "warn"))
+    if res["violations"]:
+        return R(ck["name"], "FAIL", "; ".join(res["violations"][:6]) + (f" (+{len(res['violations']) - 6})" if len(res["violations"]) > 6 else ""))
+    return R(ck["name"], "WARN" if res["warnings"] else "PASS", "; ".join(res["warnings"][:3]) or f"{len(res['changed'])} changed file(s) all attributed")
+
+
+def _tickets(root):
+    out = []
+    for f in sorted((root / "docs" / "05-qa" / "bugs").glob("BUG-*.md")):
+        fm, _ = parse_frontmatter(read_text(f) or "")
+        fm.setdefault("id", f.stem)
+        out.append((f, fm))
+    return out
+
+
+def c_bugs(root, cfg, ck, ctx):
+    bad, no_lesson = [], []
+    lessons = read_text(root / "docs" / "LESSONS.md") or ""
+    for f, fm in _tickets(root):
+        sev, st = str(fm.get("severity", "")).upper(), str(fm.get("status", "")).upper()
+        if sev in ck.get("severities", ["S1", "S2"]) and st in BUG_OPEN:
+            bad.append(f"{fm['id']} ({sev}, {st})")
+        if st in ("VERIFIED", "CLOSED") and ck.get("lessons") and not (str(fm.get("lesson", "")).strip() or fm["id"] in lessons):
+            no_lesson.append(fm["id"])
+    if bad:
+        return R(ck["name"], "FAIL", "unresolved: " + ", ".join(bad[:10]))
+    if no_lesson:
+        return R(ck["name"], "FAIL", "closed bug(s) without a lesson: " + ", ".join(no_lesson[:10]))
+    return R(ck["name"], "PASS", "no unresolved blocker/major bugs")
+
+
+def c_frontmatter(root, cfg, ck, ctx):
+    f = root / ck["file"]
+    text = read_text(f)
+    if text is None:
+        return R(ck["name"], "FAIL", f"{ck['file']} missing")
+    fm, _ = parse_frontmatter(text)
+    errs = []
+    for k, v in (ck.get("eq") or {}).items():
+        if str(fm.get(k)) != str(v):
+            errs.append(f"{k}={fm.get(k)!r} (need {v!r})")
+    for k, v in (ck.get("max") or {}).items():
+        try:
+            if float(fm.get(k, 10 ** 9)) > float(v):
+                errs.append(f"{k}={fm.get(k)} (max {v})")
+        except (TypeError, ValueError):
+            errs.append(f"{k} missing/not numeric")
+    for k, v in (ck.get("min") or {}).items():
+        try:
+            if float(fm.get(k, -10 ** 9)) < float(v):
+                errs.append(f"{k}={fm.get(k)} (min {v})")
+        except (TypeError, ValueError):
+            errs.append(f"{k} missing/not numeric")
+    return R(ck["name"], "FAIL" if errs else "PASS", "; ".join(errs) or "report front matter OK")
+
+
+def c_contract_log(root, cfg, ck, ctx):
+    text = read_text(root / "docs" / "contracts" / "CHANGELOG.md")
+    if text is None:
+        return R(ck["name"], "SKIP", "no contract changelog yet")
+    per = {}
+    for g in re.findall(r"(?m)^\s*[-*]\s*\[(G\d)\]", text):
+        per[g] = per.get(g, 0) + 1
+    limit = ck.get("max_per_gate", 2)
+    over = {g: n for g, n in per.items() if n > limit}
+    if over:
+        return R(ck["name"], "FAIL", f"too many contract amendments in one gate: {over} (max {limit}); escalate to solution-architect review")
+    return R(ck["name"], "PASS", f"amendments per gate: {per or 'none'}")
+
+
+def c_typegen(root, cfg, ck, ctx):
+    cmd, out_file = cfg.get("commands", {}).get("typegen"), cfg.get("typegen_output")
+    if not cmd or not out_file:
+        return R(ck["name"], "SKIP", "commands.typegen / typegen_output not configured")
+    fp = root / out_file
+    before = fp.read_bytes() if fp.exists() else None
+    rc, out = run_shell(cmd, root, timeout=300)
+    after = fp.read_bytes() if fp.exists() else None
+    if before is None:
+        if after is not None:
+            fp.unlink()
+        return R(ck["name"], "FAIL", f"{out_file} does not exist: generate and commit it")
+    if rc != 0:
+        fp.write_bytes(before)
+        return R(ck["name"], "FAIL", "type generation failed: " + tail(out, 4))
+    if after != before:
+        fp.write_bytes(before)   # the checker never changes files; it reports drift
+        return R(ck["name"], "FAIL", f"{out_file} is stale vs docs/contracts/api.yaml: regenerate it (contract drift)")
+    return R(ck["name"], "PASS", "generated types match the OpenAPI contract")
+
+
+def c_config_keys(root, cfg, ck, ctx):
+    missing = [k for k in ck["keys"] if not cfg.get("commands", {}).get(k)]
+    if missing:
+        return R(ck["name"], "FAIL", "webteam.config.json commands missing: " + ", ".join(missing))
+    return R(ck["name"], "PASS", "commands: " + ", ".join(ck["keys"]))
+
+
+def c_lessons_size(root, cfg, ck, ctx):
+    text = read_text(root / "docs" / "LESSONS.md") or ""
+    n = len([l for l in text.splitlines() if l.strip().startswith("- [")])
+    lim = ck.get("max", 40)
+    return R(ck["name"], "WARN" if n > lim else "PASS", f"{n} lessons" + (f" > {lim}: orchestrator should merge duplicates at retro" if n > lim else ""))
+
+
+HANDLERS = {"files": c_files, "handoffs": c_handoffs, "cmd": c_cmd, "forbid": c_forbid, "i18n": c_i18n,
+            "impeccable": c_impeccable, "ownership": c_ownership, "bugs": c_bugs, "frontmatter": c_frontmatter,
+            "contract_log": c_contract_log, "typegen": c_typegen, "lessons_size": c_lessons_size,
+            "config_keys": c_config_keys}
+
+
+# ----------------------------------------------------------------------------- driver
+def run_gate(root, gate, mode, skip_impeccable=False):
+    gates = load_json(root / ".webteam" / "gates.json")
+    if not gates or gate not in gates.get("gates", {}):
+        raise SystemExit(f"unknown gate {gate}; known: {', '.join((gates or {}).get('gates', {}))}")
+    cfg = load_config(root)
+    ctx = {"skip_impeccable": skip_impeccable, "mode": mode}
+    g = gates["gates"][gate]
+    results = []
+    for ck in g["checks"]:
+        if ck.get("modes") and mode not in ck["modes"]:
+            continue
+        ck = {**ck, "name": ck.get("name") or ck["type"]}
+        try:
+            results.append(HANDLERS[ck["type"]](root, cfg, ck, ctx))
+        except Exception as e:
+            results.append(R(ck["name"], "FAIL", f"checker crashed: {e!r}"))
+    return g, results, cfg
+
+
+def main_gate(root, gate, mode, as_json=False, checkpoint=False, skip_impeccable=False):
+    g, results, cfg = run_gate(root, gate, mode, skip_impeccable)
+    failed = [r for r in results if r.status == "FAIL"]
+    sha = git(root, "rev-parse", "--short", "HEAD")[1].strip() if is_git(root) and has_commits(root) else None
+    rec = {"gate": gate, "title": g.get("title"), "mode": mode, "time": now_iso(), "git_head": sha,
+           "passed": not failed, "results": [r.d() for r in results]}
+    save_json(root / "docs" / "gates" / f"{gate}.json", rec)
+    if as_json:
+        print(json.dumps(rec, ensure_ascii=False, indent=2))
+    else:
+        print(f"== {gate}: {g.get('title', '')}  [mode: {mode}] ==")
+        for r in results:
+            print(f"  {r.status:<5} {r.name}" + (f"\n         {r.detail}" if r.detail and r.status != 'PASS' else ""))
+        print("RESULT:", "PASSED" if not failed else f"FAILED ({len(failed)} check(s))")
+    if checkpoint and not failed and is_git(root):
+        git(root, "add", "-A")
+        git(root, "-c", "user.name=webteam", "-c", "user.email=webteam@local", "commit", "-q", "--allow-empty",
+            "-m", f"webteam: {gate} pass ({mode})")
+        git(root, "tag", "-f", f"webteam/{gate}-pass")
+        print(f"checkpoint: committed and tagged webteam/{gate}-pass")
+    return 0 if not failed else 1

@@ -1,0 +1,22 @@
+{
+  "_comment": "Project commands used by the gates. solution-architect fills this at G2; devops-engineer may adjust. Commands run from the project root.",
+  "commands": {
+    "lint": "npm run lint",
+    "typecheck": "npx tsc --noEmit",
+    "test": "npm test --silent",
+    "build": "npm run build",
+    "e2e": "npx playwright test",
+    "contract_lint": "npx --yes @stoplight/spectral-cli@6 lint docs/contracts/api.yaml",
+    "typegen": "npx --yes openapi-typescript@7 docs/contracts/api.yaml -o src/types/api.d.ts"
+  },
+  "typegen_output": "src/types/api.d.ts",
+  "ui_dirs": ["src"],
+  "prototype_dirs": ["docs/03-design/prototypes"],
+  "i18n": {
+    "messages_glob": "i18n/messages/*.json",
+    "code_globs": ["src/**/*.{ts,tsx,js,jsx,vue,svelte,astro,html}"],
+    "key_regex": "\\b(?:t|\\$t|i18n\\.t|translate)\\(\\s*['\"]([A-Za-z0-9_.\\-]+)['\"]"
+  },
+  "impeccable": {"enabled": true, "version": "4.8.2", "required": false},
+  "audit": {"undeclared": "warn"}
+}

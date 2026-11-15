@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+"""Self-test: builds the team, creates a mock project and exercises guard, audit, gates, verify, detector.
+   python3 tests/selftest.py [--no-impeccable]      exit 0 = all passed"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(HERE / "tools"))
+from common import parse_frontmatter  # noqa: E402
+
+PASS, FAIL, SKIP = [], [], []
+
+
+def check(name, cond, detail=""):
+    (PASS if cond else FAIL).append(name)
+    print(("  ok   " if cond else "  FAIL ") + name + (f"  [{detail}]" if detail and not cond else ""))
+
+
+def sh(cmd, cwd, env=None, inp=None):
+    e = dict(os.environ)
+    e.update(env or {})
+    return subprocess.run(cmd, cwd=cwd, shell=isinstance(cmd, str), capture_output=True, text=True, input=inp, env=e)
+
+
+def guard(proj, payload, env=None):
+    r = sh([sys.executable, str(proj / ".webteam/tools/ownership_guard.py")], proj, env, json.dumps(payload))
+    out = r.stdout.strip()
+    if not out:
+        return "allow", r
+    try:
+        j = json.loads(out)
+    except ValueError:
+        return "?", r
+    d = j.get("decision") or (j.get("hookSpecificOutput") or {}).get("permissionDecision") or "allow"
+    return d, r
+
+
+def ag(tool, args, proj):
+    return {"toolCall": {"name": tool, "args": args}, "workspacePaths": [str(proj)]}
+
+
+def cc(tool, args, proj):
+    return {"tool_name": tool, "tool_input": args, "cwd": str(proj)}
+
+
+def main():
+    no_imp = "--no-impeccable" in sys.argv
+    tmp = Path(tempfile.mkdtemp(prefix="wt-selftest-"))
+    try:
+        print("== build")
+        r = sh([sys.executable, str(HERE / "build.py"), "--out", str(tmp / "dist")], HERE)
+        check("build succeeds", r.returncode == 0, r.stderr[-300:])
+        dist = tmp / "dist"
+        agents = sorted((dist / ".agents/agents").glob("*.md"))
+        check("16 agents built for antigravity", len(agents) == 16, str(len(agents)))
+        check("16 agents built for claude", len(list((dist / ".claude/agents").glob("*.md"))) == 16)
+        bad = []
+        valid_ag = {"view_file", "list_dir", "find_by_name", "grep_search", "write_to_file", "replace_file_content",
+                    "multi_replace_file_content", "run_command", "search_web", "read_url_content", "generate_image"}
+        for p in agents:
+            fm, _ = parse_frontmatter(p.read_text())
+            if not isinstance(fm.get("tools"), list) or not set(fm["tools"]) <= valid_ag:
+                bad.append(p.name + ":tools")
+            if fm.get("model") not in ("inherit", "flash", "pro"):
+                bad.append(p.name + ":model")
+            if fm.get("commandExecutionPolicy") not in ("off", "auto", "eager", "sandbox"):
+                bad.append(p.name + ":policy")
+            if fm.get("name") != p.stem:
+                bad.append(p.name + ":name")
+        check("antigravity frontmatter valid (tools list, model, policy)", not bad, ",".join(bad))
+        bad = []
+        for p in (dist / ".claude/agents").glob("*.md"):
+            fm, _ = parse_frontmatter(p.read_text())
+            if not isinstance(fm.get("tools"), str) or any(t.strip() in valid_ag for t in fm["tools"].split(",")):
+                bad.append(p.name)
+        check("claude agents use Claude tool names", not bad, ",".join(bad))
+        check("protocol ownership table rendered", "{{OWNERSHIP_TABLE}}" not in (dist / "docs/PROTOCOL.md").read_text()
+              and "frontend-dev" in (dist / "docs/PROTOCOL.md").read_text())
+        ux = (dist / ".agents/agents/ux-ui-designer.md").read_text()
+        check("ux-ui-designer wired to impeccable", "impeccable" in ux and "detect" in ux and "PRODUCT.md" in ux)
+
+        print("== mock project + git")
+        proj = tmp / "proj"
+        shutil.copytree(dist, proj)
+        sh("git init -q && git config user.email t@t && git config user.name t && git add -A && git commit -qm init", proj)
+        (proj / "package.json").write_text('{"name":"m","scripts":{"build":"node -e \\"process.exit(0)\\"","test":"node -e \\"process.exit(0)\\""}}')
+
+        print("== ownership guard")
+        env = {"WEBTEAM_AGENT": "frontend-dev"}
+        d, _ = guard(proj, ag("write_to_file", {"TargetFile": str(proj / "src/components/A.tsx")}, proj), env)
+        check("frontend-dev may write src/components (antigravity payload)", d == "allow", d)
+        d, _ = guard(proj, ag("write_to_file", {"TargetFile": str(proj / "src/server/x.ts")}, proj), env)
+        check("frontend-dev denied src/server", d == "deny", d)
+        d, _ = guard(proj, cc("Write", {"file_path": str(proj / "src/server/x.ts")}, proj), env)
+        check("frontend-dev denied src/server (claude payload)", d == "deny", d)
+        d, _ = guard(proj, cc("Edit", {"file_path": str(proj / ".agents/agents/x.md")}, proj), env)
+        check("agents cannot edit .agents/", d == "deny", d)
+        d, _ = guard(proj, cc("Write", {"file_path": str(proj / ".env")}, proj), env)
+        check(".env denied", d == "deny", d)
+        d, _ = guard(proj, cc("Write", {"file_path": str(proj / ".env.example")}, proj), {"WEBTEAM_AGENT": "devops-engineer"})
+        check(".env.example allowed for owner", d != "deny", d)
+        d, _ = guard(proj, cc("Write", {"file_path": "/etc/passwd"}, proj), env)
+        check("outside workspace denied", d == "deny", d)
+        d, _ = guard(proj, cc("Bash", {"command": "git push --force origin main"}, proj), env)
+        check("force push denied", d == "deny", d)
+        d, _ = guard(proj, cc("Bash", {"command": "echo hi > .webteam/tools/common.py"}, proj), env)
+        check("shell write to tools denied", d == "deny", d)
+        d, _ = guard(proj, cc("Bash", {"command": "npm run build"}, proj), env)
+        check("normal shell allowed", d == "allow", d)
+        d, _ = guard(proj, cc("Write", {"file_path": str(proj / "docs/03-design/brief.md")}, proj), {"WEBTEAM_AGENT": "ux-ui-designer"})
+        check("designer writes brief", d == "allow", d)
+        d, _ = guard(proj, cc("Write", {"file_path": str(proj / "src/components/Hero.tsx")}, proj), {"WEBTEAM_AGENT": "ux-ui-designer"})
+        check("designer denied src/", d == "deny", d)
+        d, _ = guard(proj, cc("Write", {"file_path": str(proj / "src/x.ts")}, proj), {})
+        check("no active agent => lane check skipped (orchestrator), no crash", d in ("allow", "deny"))
+
+        print("== state activate (hook uses state file)")
+        r = sh([sys.executable, ".webteam/tools/webteam.py", "activate", "G4", "frontend-dev"], proj)
+        check("activate ok", r.returncode == 0, r.stderr[-200:] + r.stdout[-200:])
+        d, _ = guard(proj, cc("Write", {"file_path": str(proj / "src/server/y.ts")}, proj))
+        check("state-based identity enforced", d == "deny", d)
+        sh([sys.executable, ".webteam/tools/webteam.py", "deactivate"], proj)
+
+        print("== ownership audit (git)")
+        sh([sys.executable, ".webteam/tools/webteam.py", "mode", "full"], proj)
+        (proj / "src/components").mkdir(parents=True)
+        (proj / "src/components/A.tsx").write_text("export const A = () => null\n")
+        (proj / "src/server").mkdir(parents=True)
+        (proj / "src/server/leak.ts").write_text("export {}\n")
+        r = sh([sys.executable, ".webteam/tools/webteam.py", "audit", "--agent", "frontend-dev", "--base", "HEAD"], proj)
+        check("audit flags out-of-lane change", r.returncode != 0 and "src/server/leak.ts" in (r.stdout + r.stderr), r.stdout[-300:])
+        os.remove(proj / "src/server/leak.ts")
+        r = sh([sys.executable, ".webteam/tools/webteam.py", "audit", "--agent", "frontend-dev", "--base", "HEAD"], proj)
+        check("audit passes when in lane", r.returncode == 0, r.stdout[-300:] + r.stderr[-300:])
+
+        print("== handoff verification")
+        ho = proj / "docs/handoffs/01-frontend-dev.md"
+        good = (HERE / "tests/fixtures/handoff_good.md").read_text()
+        ho.write_text(good)
+        r = sh([sys.executable, ".webteam/tools/webteam.py", "verify", "--rerun", str(ho)], proj)
+        check("good handoff verifies and re-runs", r.returncode == 0, r.stdout[-400:] + r.stderr[-300:])
+        ho.write_text(good.replace("exit: 0", "exit: 1", 1))
+        r = sh([sys.executable, ".webteam/tools/webteam.py", "verify", "--rerun", str(ho)], proj)
+        check("lying exit code caught on re-run", r.returncode != 0, r.stdout[-300:])
+        ho.write_text("# no front matter\nall done trust me\n")
+        r = sh([sys.executable, ".webteam/tools/webteam.py", "verify", str(ho)], proj)
+        check("handoff without front matter/evidence rejected", r.returncode != 0)
+        os.remove(ho)
+
+        print("== gates")
+        r = sh([sys.executable, ".webteam/tools/webteam.py", "gate", "G0"], proj)
+        check("G0 fails without PRODUCT.md", r.returncode != 0, r.stdout[-200:])
+        (proj / "PRODUCT.md").write_text("# Product\n" + "Users, jobs, tone, platform. " * 20)
+        r = sh([sys.executable, ".webteam/tools/webteam.py", "gate", "G0"], proj)
+        check("G0 passes with PRODUCT.md + status files", r.returncode == 0, r.stdout[-400:])
+        check("gate JSON written", (proj / "docs/gates/G0.json").exists())
+
+        # forbid / raw colour check at G4 through gate_check on a tiny project
+        (proj / "src/components/A.tsx").write_text("export const A = () => <p style={{color:'#ff00aa'}}>x</p>\n")
+        r = sh([sys.executable, ".webteam/tools/webteam.py", "gate", "G4", "--skip-impeccable", "--json"], proj)
+        txt = r.stdout
+        check("G4 reports raw colour", "raw" in txt.lower() and r.returncode != 0, txt[-300:])
+
+        # frontmatter gate: critique
+        crit = proj / "docs/10-design-review/critique.md"
+        crit.write_text("---\ngate: G3\np0: 0\np1: 2\nscore_pct: 80\n---\nx\n")
+        r = sh([sys.executable, ".webteam/tools/webteam.py", "gate", "G3", "--skip-impeccable", "--json"], proj)
+        check("G3 fails on P1 critique", r.returncode != 0 and "p1" in r.stdout.lower(), r.stdout[-300:])
+
+        print("== impeccable detector")
+        if no_imp:
+            SKIP.append("detector")
+            print("  skip (--no-impeccable)")
+        else:
+            slop = proj / "docs/03-design/prototypes/slop.html"
+            slop.write_text(SLOP)
+            r = sh([sys.executable, ".webteam/tools/webteam.py", "gate", "G3", "--json"], proj,
+                   {"DO_NOT_TRACK": "1"})
+            out = r.stdout
+            if "could not run" in out.lower() or "unavailable" in out.lower():
+                SKIP.append("detector (npm/impeccable unreachable)")
+                print("  skip detector: impeccable could not run here")
+            else:
+                check("detector flags slop prototype in G3", "impeccable" in out.lower() and r.returncode != 0, out[-500:])
+                slop.write_text(CLEAN)
+                crit.write_text("---\ngate: G3\np0: 0\np1: 0\nscore_pct: 80\n---\nx\n")
+                r = sh([sys.executable, ".webteam/tools/webteam.py", "gate", "G3", "--json"], proj, {"DO_NOT_TRACK": "1"})
+                bad_imp = [l for l in r.stdout.splitlines() if "impeccable" in l.lower() and "fail" in l.lower()]
+                check("clean prototype passes detector check", not bad_imp, "\n".join(bad_imp)[:400])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    print(f"\n{len(PASS)} passed, {len(FAIL)} failed, {len(SKIP)} skipped {SKIP}")
+    sys.exit(1 if FAIL else 0)
+
+
+SLOP = """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>x</title><style>
+body{font-family:Inter,sans-serif;background:#fff;color:#000}
+.hero{background:linear-gradient(135deg,#6366f1,#a855f7,#ec4899);padding:96px 24px;text-align:center}
+.hero h1{background:linear-gradient(90deg,#6366f1,#ec4899);-webkit-background-clip:text;-webkit-text-fill-color:transparent;font-size:64px}
+.card{backdrop-filter:blur(12px);background:rgba(255,255,255,.2);border-radius:24px;box-shadow:0 0 40px rgba(99,102,241,.6);padding:24px;border-left:4px solid #6366f1}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}
+</style></head><body><section class="hero"><h1>Revolutionize your workflow</h1><p>Seamless. Powerful. Beautiful.</p></section>
+<section class="grid"><div class="card">&#9889; Fast</div><div class="card">&#128274; Secure</div><div class="card">&#127775; Simple</div></section></body></html>"""
+
+CLEAN = """<!doctype html><html lang="th"><head><meta charset="utf-8"><title>ร้านกาแฟบ้านสวน</title><style>
+:root{--ink:oklch(24% .02 60);--paper:oklch(97% .012 215);--accent:oklch(52% .14 45)}
+body{margin:0;font-family:'Noto Sans Thai','Sarabun',sans-serif;line-height:1.75;background:var(--paper);color:var(--ink)}
+main{max-width:62ch;margin:0 auto;padding:4rem 1.25rem}
+h1{font-size:2.25rem;line-height:1.25;margin:0 0 1rem;font-weight:700}
+a{color:var(--accent)}a:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+</style></head><body><main><h1>กาแฟคั่วสดจากสวนเชียงราย</h1>
+<p>คั่วทุกวันอังคารและศุกร์ ส่งถึงมือภายในสองวัน</p><p><a href="#order">สั่งซื้อรอบถัดไป</a></p></main></body></html>"""
+
+if __name__ == "__main__":
+    main()
