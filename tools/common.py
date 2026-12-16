@@ -209,7 +209,8 @@ def clean_list(v):
 # ----------------------------------------------------------------------------- git
 def git(root, *args):
     try:
-        p = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=120)
+        p = subprocess.run(["git", "-C", str(root), *args], stdin=subprocess.DEVNULL, capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=120)
         return p.returncode, p.stdout
     except Exception as e:  # git missing, timeout...
         return 127, str(e)
@@ -344,8 +345,9 @@ def tail(text, n=12):
 def run_shell(cmd, cwd, timeout=900, env=None):
     """Run a configured command string (from webteam.config.json, i.e. trusted project config)."""
     try:
-        p = subprocess.run(cmd, shell=True, cwd=str(cwd), capture_output=True, text=True, timeout=timeout,
-                           env={**os.environ, **(env or {})})
+        p = subprocess.run(cmd, shell=True, cwd=str(cwd), stdin=subprocess.DEVNULL, capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=timeout,
+                           env={**os.environ, "CI": "true", **(env or {})})
         return p.returncode, (p.stdout or "") + (p.stderr or "")
     except subprocess.TimeoutExpired:
         return 124, f"timeout after {timeout}s"

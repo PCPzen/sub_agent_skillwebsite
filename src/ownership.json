@@ -7,7 +7,7 @@
     "ux-ui-designer": ["docs/03-design/**", "docs/contracts/design-tokens.*", "DESIGN.md", "public/assets/icons/**", "public/favicon.ico"],
     "content-seo-writer": ["docs/04-content/**", "content/**", "i18n/messages/**", "public/images/**"],
     "frontend-dev": ["src/app/**", "src/pages/**", "src/layouts/**", "src/components/**", "src/features/**", "src/styles/**", "src/mocks/**", "src/hooks/**", "src/lib/**", "src/client/**", "src/store/**", "src/assets/**", "index.html", "public/fonts/**", "public/*.txt", "public/*.xml", "public/*.webmanifest", "public/manifest.json"],
-    "backend-dev": ["src/server/**", "src/api/**", "src/app/api/**", "src/db/**", "prisma/**", "db/**", "drizzle/**", "migrations/**"],
+    "backend-dev": ["src/server/**", "src/api/**", "src/app/api/**", "src/actions/**", "src/db/**", "prisma/**", "db/**", "drizzle/**", "migrations/**"],
     "qa-tester": ["tests/**", "e2e/**", "docs/05-qa/**", "__tests__/**"],
     "security-reviewer": ["docs/06-security/**"],
     "a11y-perf-auditor": ["docs/07-audits/**"],
@@ -22,7 +22,7 @@
     "docs/templates/**", "docs/PROTOCOL.md", "docs/LESSONS.md", "PRODUCT.md", "README.md"
   ],
   "exclusive": [
-    {"globs": ["src/app/api/**", "src/server/**", "src/api/**", "prisma/**", "db/**", "migrations/**", "drizzle/**"], "only": ["backend-dev", "debugger", "solution-architect"]}
+    {"globs": ["src/app/api/**", "src/actions/**", "src/server/**", "src/api/**", "prisma/**", "db/**", "migrations/**", "drizzle/**"], "only": ["backend-dev", "debugger", "solution-architect"]}
   ],
   "shared": [
     {"globs": ["package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock"], "agents": ["solution-architect", "frontend-dev", "backend-dev", "devops-engineer", "debugger", "qa-tester"]},

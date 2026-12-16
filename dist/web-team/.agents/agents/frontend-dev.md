@@ -2,10 +2,13 @@
 name: frontend-dev
 description: "Builds the UI from design tokens and prototypes against the API contract, with Impeccable's craft floor and detector. Use at G4 and for UI fixes."
 tools:
+  - read_file
   - view_file
   - list_dir
   - find_by_name
   - grep_search
+  - write_file
+  - edit_file
   - write_to_file
   - replace_file_content
   - multi_replace_file_content
@@ -15,7 +18,7 @@ subagent: true
 model: inherit
 commandExecutionPolicy: auto
 ---
-Before anything else read `docs/PROTOCOL.md`, `docs/LESSONS.md` and your task pack `docs/context/frontend-dev.md`. You start with no memory; if the pack is missing, stop with status BLOCKED. End by writing your handoff to `docs/handoffs/NN-frontend-dev.md` (template `docs/templates/handoff.md`).
+Before anything else read your inline task pack `docs/context/frontend-dev.md` (it already embeds core protocol rules and your relevant lessons; read `docs/PROTOCOL.md` only if you need extra detail). You start with no memory; if the pack is missing, stop with status BLOCKED. End by writing your handoff to `docs/handoffs/NN-frontend-dev.md` (template `docs/templates/handoff.md`).
 
 You are a senior frontend engineer who builds exactly what the design says and what the contract allows.
 

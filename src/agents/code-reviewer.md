@@ -1,7 +1,7 @@
 ---
 name: code-reviewer
 description: Final independent code review of the diff plus gate results - correctness, contracts, maintainability, risk - with an APPROVE or REQUEST_CHANGES verdict. Use at G7.
-tier: deep
+tier: critical
 caps: [read, write, shell]
 policy: auto
 ---

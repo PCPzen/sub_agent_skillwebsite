@@ -6,10 +6,14 @@ Gate definitions live in .webteam/gates.json; project commands in webteam.config
 Result per check: PASS | FAIL | WARN | SKIP.  Exit 0 only when no FAIL.  A JSON record is written to
 docs/gates/<gate>.json (audit trail the code-reviewer and gate-verifier read instead of prose).
 """
+import concurrent.futures
+import hashlib
 import json
 import os
 import re
 import sys
+import threading
+import time
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -20,6 +24,75 @@ from common import (Ownership, clean_list, git, has_commits, is_git, load_config
 
 ADVISORY = {"advisory", "info", "hint"}
 BUG_OPEN = {"OPEN", "IN_PROGRESS", "RESOLVED"}
+_CACHE_LOCK = threading.Lock()
+
+
+def _workspace_fingerprint(root):
+    """Fast, non-mutating fingerprint of the workspace for evidence caching."""
+    h = hashlib.sha256()
+    if is_git(root) and has_commits(root):
+        rc, head = git(root, "rev-parse", "HEAD")
+        if rc == 0:
+            h.update(head.strip().encode())
+        rc, st = git(root, "status", "--porcelain")
+        if rc == 0:
+            for line in sorted(st.splitlines()):
+                relp = line[3:].strip().strip('"').replace("\\", "/")
+                if " -> " in relp:
+                    relp = relp.split(" -> ")[-1].strip('"')
+                if relp.startswith((".webteam/state/", "docs/gates/", "docs/context/")):
+                    continue
+                h.update(line.encode("utf-8", errors="replace"))
+                fp = root / relp
+                if fp.is_file():
+                    try:
+                        s = fp.stat()
+                        h.update(f"{relp}:{s.st_mtime_ns}:{s.st_size}".encode())
+                    except OSError:
+                        pass
+            return h.hexdigest()[:24]
+    for rp, fp in walk_files(root, ["src/**", "prisma/**", "package.json", "docs/contracts/**"]):
+        try:
+            s = fp.stat()
+            h.update(f"{rp}:{s.st_mtime_ns}:{s.st_size}".encode())
+        except OSError:
+            pass
+    return h.hexdigest()[:24]
+
+
+def _cache_get(root, cfg, ctx, cache_key):
+    cc = cfg.get("cache") or {}
+    if ctx.get("no_cache") or cc.get("enabled") is False:
+        return None
+    ttl = int(cc.get("ttl_seconds", 1800))
+    fp = ctx.get("fingerprint")
+    if not fp:
+        return None
+    with _CACHE_LOCK:
+        data = load_json(root / ".webteam" / "state" / "gate-cache.json", {}) or {}
+        entry = data.get(cache_key)
+        if entry and entry.get("fp") == fp and (time.time() - entry.get("ts", 0)) <= ttl:
+            return entry.get("detail", "")
+    return None
+
+
+def _cache_set(root, cfg, ctx, cache_key, detail):
+    cc = cfg.get("cache") or {}
+    if ctx.get("no_cache") or cc.get("enabled") is False:
+        return
+    fp = ctx.get("fingerprint")
+    if not fp:
+        return
+    with _CACHE_LOCK:
+        path = root / ".webteam" / "state" / "gate-cache.json"
+        data = load_json(path, {}) or {}
+        data[cache_key] = {"fp": fp, "ts": time.time(), "detail": detail}
+        # Prune to latest 64 entries
+        if len(data) > 64:
+            keys = sorted(data, key=lambda k: data[k].get("ts", 0))
+            for k in keys[:-64]:
+                data.pop(k, None)
+        save_json(path, data)
 
 
 class R:
@@ -80,8 +153,16 @@ def c_cmd(root, cfg, ck, ctx):
     if not cmd:
         return R(ck["name"], "SKIP" if ck.get("optional") else "FAIL",
                  f"commands.{key} is not set in webteam.config.json (solution-architect/devops must define it)")
+    cache_key = f"cmd:{key}:{cmd}"
+    cached = _cache_get(root, cfg, ctx, cache_key)
+    if cached is not None:
+        return R(ck["name"], "PASS", f"{cached} (cached)")
     rc, out = run_shell(cmd, root, timeout=ck.get("timeout", 900))
-    return R(ck["name"], "PASS" if rc == 0 else "FAIL", f"`{cmd}` -> exit {rc}" + ("" if rc == 0 else "\n" + tail(out)))
+    if rc == 0:
+        detail = f"`{cmd}` -> exit 0"
+        _cache_set(root, cfg, ctx, cache_key, detail)
+        return R(ck["name"], "PASS", detail)
+    return R(ck["name"], "FAIL", f"`{cmd}` -> exit {rc}\n" + tail(out))
 
 
 def c_forbid(root, cfg, ck, ctx):
@@ -116,6 +197,8 @@ def _flatten(d, prefix=""):
 
 def c_i18n(root, cfg, ck, ctx):
     ic = cfg.get("i18n") or {}
+    if ic.get("enabled") is False:
+        return R(ck["name"], "SKIP", "i18n disabled in webteam.config.json")
     mglob = ic.get("messages_glob", "i18n/messages/*.json")
     msgs = {}
     for rp, fp in walk_files(root, [mglob]):
@@ -162,6 +245,10 @@ def c_impeccable(root, cfg, ck, ctx):
         return R(ck["name"], "SKIP" if ck.get("optional") else "FAIL", f"no existing directory in {ck.get('dirs_keys')}")
     ver = ic.get("version", "4.8.2")
     cmd = f"npx --yes impeccable@{ver} detect --json " + " ".join(f'"{d}"' for d in dirs)
+    cache_key = f"impeccable:{cmd}"
+    cached = _cache_get(root, cfg, ctx, cache_key)
+    if cached is not None:
+        return R(ck["name"], "PASS", f"{cached} (cached)")
     rc, out = run_shell(cmd, root, timeout=300, env={"DO_NOT_TRACK": "1"})
     m = re.search(r"(\[\s*[\s\S]*\])\s*$", out)
     if not m:
@@ -185,7 +272,9 @@ def c_impeccable(root, cfg, ck, ctx):
         summary = "; ".join(f"{k} ({', '.join(sorted(v)[:2])})" for k, v in sorted(by.items())[:8])
         return R(ck["name"], "FAIL", f"{len(hard)} AI-slop finding(s): {summary}. Fix the design (see impeccable craft-floor) "
                                      "or record a justified ignore via `npx impeccable ignores`.")
-    return R(ck["name"], "PASS", f"0 blocking findings ({len(uniq) - len(hard)} advisory) in {', '.join(dirs)}")
+    detail = f"0 blocking findings ({len(uniq) - len(hard)} advisory) in {', '.join(dirs)}"
+    _cache_set(root, cfg, ctx, cache_key, detail)
+    return R(ck["name"], "PASS", detail)
 
 
 def c_ownership(root, cfg, ck, ctx):
@@ -262,6 +351,8 @@ def c_contract_log(root, cfg, ck, ctx):
 
 
 def c_typegen(root, cfg, ck, ctx):
+    if cfg.get("stack") == "nextjs-app-router" and not (root / "docs" / "contracts" / "api.yaml").exists():
+        return R(ck["name"], "SKIP", "nextjs-app-router stack: Prisma/TS types used instead of OpenAPI")
     cmd, out_file = cfg.get("commands", {}).get("typegen"), cfg.get("typegen_output")
     if not cmd or not out_file:
         return R(ck["name"], "SKIP", "commands.typegen / typegen_output not configured")
@@ -303,27 +394,44 @@ HANDLERS = {"files": c_files, "handoffs": c_handoffs, "cmd": c_cmd, "forbid": c_
 
 
 # ----------------------------------------------------------------------------- driver
-def run_gate(root, gate, mode, skip_impeccable=False):
+def _run_one_check(root, cfg, ck, ctx):
+    try:
+        return HANDLERS[ck["type"]](root, cfg, ck, ctx)
+    except Exception as e:
+        return R(ck["name"], "FAIL", f"checker crashed: {e!r}")
+
+
+def run_gate(root, gate, mode, skip_impeccable=False, no_cache=False):
     gates = load_json(root / ".webteam" / "gates.json")
     if not gates or gate not in gates.get("gates", {}):
         raise SystemExit(f"unknown gate {gate}; known: {', '.join((gates or {}).get('gates', {}))}")
     cfg = load_config(root)
-    ctx = {"skip_impeccable": skip_impeccable, "mode": mode}
+    fp = _workspace_fingerprint(root)
+    ctx = {"skip_impeccable": skip_impeccable, "mode": mode, "no_cache": no_cache, "fingerprint": fp}
     g = gates["gates"][gate]
-    results = []
+    active = []
     for ck in g["checks"]:
         if ck.get("modes") and mode not in ck["modes"]:
             continue
-        ck = {**ck, "name": ck.get("name") or ck["type"]}
-        try:
-            results.append(HANDLERS[ck["type"]](root, cfg, ck, ctx))
-        except Exception as e:
-            results.append(R(ck["name"], "FAIL", f"checker crashed: {e!r}"))
+        active.append({**ck, "name": ck.get("name") or ck["type"]})
+
+    pg = cfg.get("parallel_gates") or {}
+    use_parallel = pg.get("enabled", True) and len(active) > 1
+    if not use_parallel:
+        results = [_run_one_check(root, cfg, ck, ctx) for ck in active]
+        return g, results, cfg
+
+    max_workers = max(1, min(int(pg.get("max_workers", 4)), len(active)))
+    results = [None] * len(active)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
+        futs = {pool.submit(_run_one_check, root, cfg, ck, ctx): i for i, ck in enumerate(active)}
+        for fut in concurrent.futures.as_completed(futs):
+            results[futs[fut]] = fut.result()
     return g, results, cfg
 
 
-def main_gate(root, gate, mode, as_json=False, checkpoint=False, skip_impeccable=False):
-    g, results, cfg = run_gate(root, gate, mode, skip_impeccable)
+def main_gate(root, gate, mode, as_json=False, checkpoint=False, skip_impeccable=False, no_cache=False):
+    g, results, cfg = run_gate(root, gate, mode, skip_impeccable, no_cache)
     failed = [r for r in results if r.status == "FAIL"]
     sha = git(root, "rev-parse", "--short", "HEAD")[1].strip() if is_git(root) and has_commits(root) else None
     rec = {"gate": gate, "title": g.get("title"), "mode": mode, "time": now_iso(), "git_head": sha,

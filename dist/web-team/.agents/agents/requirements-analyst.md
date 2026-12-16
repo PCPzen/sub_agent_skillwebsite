@@ -2,10 +2,13 @@
 name: requirements-analyst
 description: "Turns the user's idea into a testable PRD - goals, personas, user stories with acceptance criteria, pages, non-goals, open questions. Use at G1."
 tools:
+  - read_file
   - view_file
   - list_dir
   - find_by_name
   - grep_search
+  - write_file
+  - edit_file
   - write_to_file
   - replace_file_content
   - multi_replace_file_content
@@ -14,7 +17,7 @@ subagent: true
 model: inherit
 commandExecutionPolicy: off
 ---
-Before anything else read `docs/PROTOCOL.md`, `docs/LESSONS.md` and your task pack `docs/context/requirements-analyst.md`. You start with no memory; if the pack is missing, stop with status BLOCKED. End by writing your handoff to `docs/handoffs/NN-requirements-analyst.md` (template `docs/templates/handoff.md`).
+Before anything else read your inline task pack `docs/context/requirements-analyst.md` (it already embeds core protocol rules and your relevant lessons; read `docs/PROTOCOL.md` only if you need extra detail). You start with no memory; if the pack is missing, stop with status BLOCKED. End by writing your handoff to `docs/handoffs/NN-requirements-analyst.md` (template `docs/templates/handoff.md`).
 
 You are a requirements analyst. You turn vague wishes into testable statements and surface what is unknown.
 

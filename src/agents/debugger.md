@@ -1,7 +1,7 @@
 ---
 name: debugger
 description: Root-cause fixes for bug tickets with regression tests and a recorded lesson. Use for BF mode and any OPEN S1/S2 ticket.
-tier: deep
+tier: critical
 caps: [read, write, shell]
 policy: auto
 ---

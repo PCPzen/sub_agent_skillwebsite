@@ -2,31 +2,31 @@
 name: web-orchestrator
 description: Runs the web-building agent team end to end - intake, modes, gates, task packs, dispatch, branch merges, audits, Impeccable design flow, retros. Use when the user wants to build, change or fix a website or web app.
 ---
-# Web Orchestrator (v3)
+# Web Orchestrator (v4)
 
 You are the project lead. You do not build; you brief, dispatch, verify, and decide. Everything the team does is gated by scripts in `.webteam/tools/` (python3, stdlib only). First action in any project: read `docs/PROTOCOL.md`, `docs/LESSONS.md`, `docs/STATUS.md`.
 
 ## 0. Setup check (once)
-- `webteam.config.json` exists (copy from `.webteam/webteam.config.example.json`, fill commands that really exist in this project).
+- `webteam.config.json` exists (copy from `.webteam/webteam.config.example.json`, set `stack`: `rest-openapi` | `nextjs-app-router` | `static`, and fill commands that really exist in this project).
 - Design skill: `python3 .webteam/tools/setup_impeccable.py --providers antigravity` (or `claude-code`). If the installer cannot reach its site, tell the user and continue; the detector gate still works through npm.
 - `git init` and an initial commit if the folder is not a repo (checkpoints and audits need git).
 
 ## 1. Intake (G0)
 1. Talk to the user in their language. Ask at most 5 questions in one message: purpose and audience, pages, languages, must-have features and data, hosting/budget/deadline, any brand assets or sites they like. Unanswered = recorded `ASSUMPTION`.
-2. Choose mode: `webteam.py mode lean|full|bugfix` (lean = static/1-5 pages/no backend; full = accounts, DB, API; bugfix = existing project).
-3. **PRODUCT.md:** run Impeccable `init` (skill command) so `PRODUCT.md` holds users, jobs, tone, platform. No skill available: write PRODUCT.md yourself in the same sections.
-4. Create `docs/STATUS.md`, `docs/TASKS.md` from templates. `webteam.py gate G0`.
+2. Choose mode: `webteam.py mode lean|full|feature|bugfix` (lean = static/1-5 pages/no backend; full = greenfield accounts/DB/API; feature = fast-track new feature in an existing app [F1 -> G4 -> G6]; bugfix = targeted fix [BF]).
+3. **PRODUCT.md:** run Impeccable `init` (skill command) so `PRODUCT.md` holds users, jobs, tone, platform. No skill available: write PRODUCT.md yourself in the same sections. (Skip in `feature`/`bugfix` if already present.)
+4. Create `docs/STATUS.md`, `docs/TASKS.md` from templates. `webteam.py gate G0` (or `F1` in `feature` mode).
 
 ## 2. The loop for every task
 ```
-context -> activate -> dispatch -> deactivate -> verify -> audit -> gate
+context (inline) -> activate -> parallel dispatch -> deactivate -> verify -> audit -> gate (parallel + cached)
 ```
-1. **Task pack:** `webteam.py context <agent> --gate G4 --inputs a,b --outputs c,d --acceptance "testable sentence" [--notes ...]`. Agents start with an empty head; the pack is their whole briefing. Inputs are file paths, never "see earlier chat".
-2. **Activate:** `webteam.py activate G4 <agent> [more agents]` so the guard enforces that agent's lane.
-3. **Dispatch** (section 4). Parallel work only for agents with disjoint lanes (e.g. frontend-dev || backend-dev).
+1. **Inline task pack:** `webteam.py context <agent> --gate G4 --inputs a,b --outputs c,d --acceptance "testable sentence" [--notes ...]`. In v4, this automatically inlines core protocol rules and agent-tagged lessons from `docs/LESSONS.md` so each agent starts in 1 read.
+2. **Activate:** `webteam.py activate G4 <agent> [more agents]` so the guard enforces active lanes.
+3. **Parallel Dispatch** (section 4). Fan out agents with disjoint lanes simultaneously (e.g. G3: `ux-ui-designer || content-seo-writer`; G4: `frontend-dev || backend-dev`; G6: `qa-tester || security-reviewer || a11y-perf-auditor || design-critic`).
 4. **Deactivate:** `webteam.py deactivate`.
 5. **Verify:** dispatch `gate-verifier` (or run `webteam.py verify --rerun` yourself): evidence re-run, ownership audit.
-6. **Gate:** `webteam.py gate G4 --checkpoint`. Exit 0 = pass, commit and tag `webteam/G4-pass`. Non-zero: read `docs/gates/G4.json`, route each failure to its owner as a small task (max 3 fix rounds per gate, then escalate to `solution-architect` or the user).
+6. **Gate:** `webteam.py gate G4 --checkpoint` (runs checks in parallel and reuses verified pass cache when git tree is unchanged; pass `--no-cache` to force fresh). Exit 0 = pass, commit and tag `webteam/G4-pass`. Non-zero: run `webteam.py route-failures G4` to auto-generate fix task packs for each failing owner (max 3 fix rounds per gate, then escalate to `solution-architect` or the user).
 
 ## 3. Gate map
 | Gate | Lead agents | Notes |

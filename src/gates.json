@@ -2,9 +2,18 @@
   "mode_gates": {
     "lean": ["G0", "G1", "G3", "G4", "G6", "G9"],
     "full": ["G0", "G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8", "G9"],
+    "feature": ["F1", "G4", "G6"],
     "bugfix": ["BF"]
   },
   "gates": {
+    "F1": {
+      "title": "Feature spec (fast-track for existing projects)",
+      "modes": ["feature"],
+      "checks": [
+        {"type": "files", "name": "feature spec exists", "paths": ["docs/context/feature-spec.md", "docs/01-requirements/PRD.md"], "any_of": true, "min_bytes": 100},
+        {"type": "files", "name": "status + task board", "paths": ["docs/STATUS.md", "docs/TASKS.md"], "min_bytes": 10}
+      ]
+    },
     "G0": {
       "title": "Intake: product truth captured",
       "checks": [

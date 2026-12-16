@@ -25,8 +25,8 @@ sys.path.insert(0, str(HERE / "tools"))
 from common import Ownership, parse_frontmatter, render_ownership_table  # noqa: E402
 
 AG_TOOLS = {
-    "read": ["view_file", "list_dir", "find_by_name", "grep_search"],
-    "write": ["write_to_file", "replace_file_content", "multi_replace_file_content"],
+    "read": ["read_file", "view_file", "list_dir", "find_by_name", "grep_search"],
+    "write": ["write_file", "edit_file", "write_to_file", "replace_file_content", "multi_replace_file_content"],
     "shell": ["run_command"],
     "web": ["search_web", "read_url_content"],
     "image": ["generate_image"],
@@ -39,15 +39,26 @@ CC_TOOLS = {
     "image": [],
 }
 # Antigravity documents: inherit | flash | pro.  Claude Code: inherit | sonnet | opus | haiku.
+# v4: 3-tier smart model routing (critical | deep | fast)
 PROFILES = {
-    "default": {"ag": {"deep": "inherit", "fast": "flash"}, "cc": {"deep": "inherit", "fast": "sonnet"}},
-    "economy": {"ag": {"deep": "flash", "fast": "flash"}, "cc": {"deep": "sonnet", "fast": "haiku"}},
-    "max": {"ag": {"deep": "pro", "fast": "inherit"}, "cc": {"deep": "opus", "fast": "inherit"}},
+    "default": {
+        "ag": {"critical": "pro", "deep": "inherit", "fast": "flash"},
+        "cc": {"critical": "opus", "deep": "inherit", "fast": "sonnet"},
+    },
+    "economy": {
+        "ag": {"critical": "inherit", "deep": "flash", "fast": "flash"},
+        "cc": {"critical": "sonnet", "deep": "sonnet", "fast": "haiku"},
+    },
+    "max": {
+        "ag": {"critical": "pro", "deep": "pro", "fast": "inherit"},
+        "cc": {"critical": "opus", "deep": "opus", "fast": "inherit"},
+    },
 }
 POLICIES = {"off", "auto", "eager", "sandbox"}
 
-PREAMBLE = ("Before anything else read `docs/PROTOCOL.md`, `docs/LESSONS.md` and your task pack "
-            "`docs/context/{name}.md`. You start with no memory; if the pack is missing, stop with status BLOCKED. "
+PREAMBLE = ("Before anything else read your inline task pack `docs/context/{name}.md` "
+            "(it already embeds core protocol rules and your relevant lessons; read `docs/PROTOCOL.md` only if you need extra detail). "
+            "You start with no memory; if the pack is missing, stop with status BLOCKED. "
             "End by writing your handoff to `docs/handoffs/NN-{name}.md` (template `docs/templates/handoff.md`).\n\n")
 
 
@@ -103,10 +114,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(HERE / "dist" / "web-team"))
     ap.add_argument("--harness", default="both", choices=["both", "antigravity", "claude"])
-    ap.add_argument("--python", default="python3")
+    ap.add_argument("--python", default="auto", help="Python executable for hooks ('auto' picks python on Windows, python3 elsewhere)")
     ap.add_argument("--profile", default="default", choices=sorted(PROFILES))
     ap.add_argument("--no-claude-hooks", action="store_true")
     a = ap.parse_args()
+    if a.python == "auto":
+        a.python = "python" if sys.platform == "win32" else "python3"
 
     out = Path(a.out)
     if out.exists():

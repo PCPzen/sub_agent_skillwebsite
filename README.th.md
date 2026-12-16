@@ -1,21 +1,21 @@
-# Web Team v3 (Antigravity + Claude Code) พร้อม Impeccable กัน AI slop
+# Web Team v4 (Antigravity + Claude Code) พร้อม Impeccable กัน AI slop
 
-ทีม subagent 16 ตัวสำหรับสร้างเว็บ สร้างจากต้นฉบับเดียว (`src/`) แล้ว `build.py` สร้างให้ทั้ง `.agents/` (Antigravity) และ `.claude/` (Claude Code)
+ทีม subagent 16 ตัวสำหรับสร้างเว็บ สร้างจากต้นฉบับเดียว (`src/`) แล้ว `build.py` สร้างให้ทั้ง `.agents/` (Antigravity) และ `.claude/` (Claude Code) — **v4 อัปเกรด Parallel Gates, Git-Tree Cache, Inline Task Packs, โหมด `feature`, Auto `route-failures`, 3-Tier Models และรองรับ Next.js App Router + Windows เต็มรูปแบบ** (ดูรายละเอียดใน `CHANGELOG-v3-to-v4.md`)
 
 ## ติดตั้ง
 ```bash
-python3 build.py                     # ได้ dist/web-team/  (หรือใช้ dist/web-team ที่แถมมาเลย)
+python3 build.py                     # ได้ dist/web-team/ (Windows ใช้ python build.py; --python auto)
 cp -r dist/web-team/. /path/to/your-project/      # merge เข้า root โปรเจกต์
 cd /path/to/your-project
-git init && git add -A && git commit -m "web-team v3"
+git init && git add -A && git commit -m "web-team v4"
 python3 .webteam/tools/setup_impeccable.py --providers antigravity   # หรือ claude
 ```
 - ลบโฟลเดอร์เก่า `.agent/agents` ของ v2 ทิ้ง (โฟลเดอร์ที่ถูกต้องคือ `.agents/agents`)
 - เปิด Antigravity แล้วพิมพ์ `/agents` เพื่อเช็กว่าเห็นครบ 16 ตัว
-- แก้ `webteam.config.json` ให้คำสั่ง (lint/test/build/e2e) ตรงกับโปรเจกต์จริง
-- ตัวเลือก build: `--harness antigravity|claude`, `--profile economy|max` (เลือก model), `--python python` (Windows)
+- แก้ `webteam.config.json` ให้ `stack` (`rest-openapi` | `nextjs-app-router` | `static`) และคำสั่ง (lint/test/build/e2e) ตรงกับโปรเจกต์จริง
+- ตัวเลือก build: `--harness antigravity|claude`, `--profile default|economy|max` (3-tier model routing), `--python auto|python|python3`
 
-เริ่มงาน: บอก Antigravity ว่า "ใช้ skill web-orchestrator แล้วสร้างเว็บ ... " ตัว orchestrator จะถามรายละเอียด เลือกโหมด lean/full/bugfix แล้วเดินตาม gate
+เริ่มงาน: บอก Antigravity ว่า "ใช้ skill web-orchestrator แล้วสร้างเว็บ ... " ตัว orchestrator จะถามรายละเอียด เลือกโหมด `lean` / `full` / `feature` / `bugfix` แล้วเดินตาม gate (เมื่อ gate ตกใช้ `webteam.py route-failures <gate>` แตกงานซ่อมให้เจ้าของไฟล์อัตโนมัติ)
 
 ## อะไรเปลี่ยนจาก v2 (สรุป)
 | เรื่อง | v2 | v3 |

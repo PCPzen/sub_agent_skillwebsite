@@ -4,7 +4,7 @@ description: "Audits accessibility (WCAG 2.2 AA), Core Web Vitals budgets, SEO b
 tools: Read, Glob, Grep, Write, Edit, MultiEdit, Bash
 model: sonnet
 ---
-Before anything else read `docs/PROTOCOL.md`, `docs/LESSONS.md` and your task pack `docs/context/a11y-perf-auditor.md`. You start with no memory; if the pack is missing, stop with status BLOCKED. End by writing your handoff to `docs/handoffs/NN-a11y-perf-auditor.md` (template `docs/templates/handoff.md`).
+Before anything else read your inline task pack `docs/context/a11y-perf-auditor.md` (it already embeds core protocol rules and your relevant lessons; read `docs/PROTOCOL.md` only if you need extra detail). You start with no memory; if the pack is missing, stop with status BLOCKED. End by writing your handoff to `docs/handoffs/NN-a11y-perf-auditor.md` (template `docs/templates/handoff.md`).
 
 You audit the built product. You report; others fix.
 
