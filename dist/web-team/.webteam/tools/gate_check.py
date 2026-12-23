@@ -296,10 +296,152 @@ def c_lessons_size(root, cfg, ck, ctx):
     return R(ck["name"], "WARN" if n > lim else "PASS", f"{n} lessons" + (f" > {lim}: orchestrator should merge duplicates at retro" if n > lim else ""))
 
 
+def c_db_schema_lint(root, cfg, ck, ctx):
+    globs = ck.get("globs", ["docs/contracts/db.*", "prisma/**", "drizzle/**", "db/**", "migrations/**"])
+    files = list(walk_files(root, globs))
+    if not files:
+        return R(ck["name"], "SKIP", "no DB schema files found")
+    rx_is_del = re.compile(r"\bis_deleted\b.*\b(bool|boolean|tinyint\s*\(\s*1\s*\))", re.I)
+    rx_money_float = re.compile(r"\b\w*(?:price|amount|salary|total|cost|balance)\w*\b[^\n,;]*\b(float|double|real)\b", re.I)
+    rx_str_int = re.compile(r"\b\w*(?:phone|tel|mobile|zip|postal)\w*\b[^\n,;]*\b(int|integer|bigint|smallint|number)\b", re.I)
+    rx_naive_ts = re.compile(r"\bTIMESTAMP\b(?!\s*WITH\s+TIME\s+ZONE|\s*TZ)", re.I)
+    rx_rand_uuid = re.compile(r"\b(uuid_generate_v4|gen_random_uuid)\s*\(", re.I)
+    fails, warns = [], []
+    for rp, fp in files:
+        text = read_text(fp) or ""
+        for i, line in enumerate(text.splitlines(), 1):
+            if "schema-ok" in line:
+                continue
+            if rx_is_del.search(line):
+                fails.append(f"{rp}:{i} boolean is_deleted (use deleted_at TIMESTAMPTZ)")
+            if rx_money_float.search(line):
+                fails.append(f"{rp}:{i} float/double for money (use DECIMAL/NUMERIC)")
+            if rx_str_int.search(line):
+                fails.append(f"{rp}:{i} integer for phone/postal (use VARCHAR/TEXT)")
+            if rx_naive_ts.search(line) and "timestamptz" not in line.lower():
+                warns.append(f"{rp}:{i} timezone-naive TIMESTAMP (prefer TIMESTAMPTZ)")
+            if rx_rand_uuid.search(line):
+                warns.append(f"{rp}:{i} random UUIDv4 default (prefer UUIDv7 or surrogate PK)")
+        if fp.suffix.lower() == ".sql":
+            for m in re.finditer(r"(?is)CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([^\s(]+)\s*\((.*?)\);", text):
+                tname, body = m.group(1), m.group(2)
+                if "primary key" not in body.lower() and "schema-ok" not in body.lower():
+                    warns.append(f"{rp}: table {tname} has no PRIMARY KEY")
+    if fails:
+        return R(ck["name"], "FAIL", "; ".join(fails[:6]) + (f" (+{len(fails) - 6})" if len(fails) > 6 else ""))
+    if warns:
+        return R(ck["name"], "WARN", "; ".join(warns[:6]) + (f" (+{len(warns) - 6})" if len(warns) > 6 else ""))
+    return R(ck["name"], "PASS", f"{len(files)} schema file(s) clean")
+
+
+def c_sql_safety(root, cfg, ck, ctx):
+    globs = ck.get("globs", ["docs/contracts/db.*", "src/server/**", "src/api/**", "src/app/api/**", "src/db/**", "db/**", "migrations/**"])
+    files = list(walk_files(root, globs))
+    if not files:
+        return R(ck["name"], "SKIP", "no SQL/backend files found")
+    rx_neq_null = re.compile(r"(?:!=|<>)\s*NULL\b", re.I)
+    rx_eq_null = re.compile(r"\b(?:WHERE|AND|OR|HAVING|ON|WHEN|IF)\b[^\n;]*?(?<![!=<>])=\s*NULL\b", re.I)
+    hits = []
+    for rp, fp in files:
+        text = read_text(fp) or ""
+        for i, line in enumerate(text.splitlines(), 1):
+            if "sql-ok" in line:
+                continue
+            if rx_neq_null.search(line) or rx_eq_null.search(line):
+                hits.append(f"{rp}:{i}")
+    if hits:
+        return R(ck["name"], "FAIL", "NULL comparison using =/!= (use IS NULL / IS NOT NULL): " + ", ".join(hits[:8]))
+    return R(ck["name"], "PASS", f"{len(files)} file(s) clean")
+
+
+def c_vague_requirements(root, cfg, ck, ctx):
+    globs = ck.get("globs", ["docs/01-requirements/PRD.md", "docs/01-requirements/user-stories.md"])
+    files = list(walk_files(root, globs))
+    if not files:
+        return R(ck["name"], "SKIP", "no requirement docs found")
+    rx_vague = re.compile(r"(เร็ว\s*ๆ|ใช้ง่าย|สวยงาม|เสถียร|\bfast\b|\beasy to use\b|\buser-friendly\b|\bquickly\b)", re.I)
+    rx_metric = re.compile(r"(NFR-\d+|WCAG|[<>≤≥]=?\s*\d|\d+(?:\.\d+)?\s*(?:ms|s\b|sec|วินาที|%|คน|users|rps|req|MB|KB|GB|px|ครั้ง|นาที|ชั่วโมง|วัน))", re.I)
+    hits = []
+    for rp, fp in files:
+        for i, line in enumerate((read_text(fp) or "").splitlines(), 1):
+            if rx_vague.search(line) and not rx_metric.search(line):
+                hits.append(f"{rp}:{i}")
+    if hits:
+        return R(ck["name"], ck.get("severity", "WARN"),
+                 "vague requirement without measurable metric (use 4-block Actor+Action+Outcome+Metric): " + ", ".join(hits[:8]))
+    return R(ck["name"], "PASS", "requirements use measurable criteria")
+
+
+def c_traceability(root, cfg, ck, ctx):
+    src_files = list(walk_files(root, ck.get("source_globs", ["docs/01-requirements/PRD.md", "docs/01-requirements/user-stories.md"])))
+    tgt_files = list(walk_files(root, ck.get("target_globs", ["docs/01-requirements/pages.md", "docs/diagrams/*.mmd"])))
+    if not src_files or not tgt_files:
+        return R(ck["name"], "SKIP", "source or target traceability files not present yet")
+    req_ids = set()
+    for _, fp in src_files:
+        req_ids |= set(re.findall(r"\b(?:REQ|US)-\d+\b", read_text(fp) or ""))
+    if not req_ids:
+        return R(ck["name"], "WARN", "no REQ-nnn or US-nnn IDs found to trace")
+    tgt_blob = "\n".join(read_text(fp) or "" for _, fp in tgt_files)
+    orphans = sorted(i for i in req_ids if i not in tgt_blob)
+    if orphans:
+        return R(ck["name"], ck.get("severity", "WARN"),
+                 f"{len(orphans)}/{len(req_ids)} requirement(s) missing Golden Thread link in pages/diagrams: {', '.join(orphans[:8])}")
+    return R(ck["name"], "PASS", f"all {len(req_ids)} requirement ID(s) traced to pages/diagrams")
+
+
+def c_observability(root, cfg, ck, ctx):
+    globs = ck.get("globs", ["src/server/**/*.{ts,tsx,js,jsx,py}", "src/api/**/*.{ts,tsx,js,jsx,py}", "src/app/api/**/*.{ts,tsx,js,jsx,py}"])
+    files = list(walk_files(root, globs))
+    if not files:
+        return R(ck["name"], "SKIP", "no backend source files found")
+    rx_pii_log = re.compile(r"(?:console|logger|log)\.\w+\s*\([^\n]*\b(password|passwd|secret|api_?key|access_?token|refresh_?token|credit_?card|ssn)\b", re.I)
+    rx_console = re.compile(r"\bconsole\.log\s*\(")
+    fails, warns = [], []
+    for rp, fp in files:
+        for i, line in enumerate((read_text(fp) or "").splitlines(), 1):
+            if "mask-ok" not in line and "redacted" not in line.lower() and rx_pii_log.search(line):
+                fails.append(f"{rp}:{i}")
+            elif "log-ok" not in line and rx_console.search(line):
+                warns.append(f"{rp}:{i}")
+    if fails:
+        return R(ck["name"], "FAIL", "possible PII/secret logged without Data Masking: " + ", ".join(fails[:8]))
+    if warns:
+        return R(ck["name"], "WARN", "raw console.log in backend (prefer structured JSON logger): " + ", ".join(warns[:8]))
+    return R(ck["name"], "PASS", f"{len(files)} backend file(s) clean")
+
+
+def c_diff_size(root, cfg, ck, ctx):
+    if not is_git(root) or not has_commits(root):
+        return R(ck["name"], "SKIP", "not a git repo with commits")
+    rc, tags = git(root, "tag", "--list", "webteam/*-pass", "--sort=-creatordate")
+    base = tags.splitlines()[0].strip() if rc == 0 and tags.strip() else "HEAD"
+    rc, out = git(root, "diff", "--numstat", base)
+    if rc != 0:
+        return R(ck["name"], "SKIP", "git diff unavailable")
+    ignore = ck.get("ignore_globs", ["docs/**", ".webteam/**", ".agents/**", ".claude/**", "src/types/**", "**/package-lock.json", "**/*.lock"])
+    total = 0
+    for line in out.splitlines():
+        parts = line.split("\t")
+        if len(parts) < 3 or parts[0] == "-":
+            continue
+        rp = parts[2]
+        if matches_any(rp, ignore):
+            continue
+        total += int(parts[0]) + int(parts[1])
+    lim = ck.get("max_loc", 400)
+    if total > lim:
+        return R(ck["name"], ck.get("severity", "WARN"),
+                 f"{total} LOC changed since {base} (guideline < {lim} LOC per task/PR for effective review)")
+    return R(ck["name"], "PASS", f"{total} LOC changed since {base} (<= {lim})")
+
+
 HANDLERS = {"files": c_files, "handoffs": c_handoffs, "cmd": c_cmd, "forbid": c_forbid, "i18n": c_i18n,
             "impeccable": c_impeccable, "ownership": c_ownership, "bugs": c_bugs, "frontmatter": c_frontmatter,
             "contract_log": c_contract_log, "typegen": c_typegen, "lessons_size": c_lessons_size,
-            "config_keys": c_config_keys}
+            "config_keys": c_config_keys, "db_schema_lint": c_db_schema_lint, "sql_safety": c_sql_safety,
+            "vague_requirements": c_vague_requirements, "traceability": c_traceability,
+            "observability": c_observability, "diff_size": c_diff_size}
 
 
 # ----------------------------------------------------------------------------- driver

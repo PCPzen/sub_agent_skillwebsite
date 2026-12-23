@@ -164,15 +164,15 @@ def main():
     # docs skeleton
     docs = out / "docs"
     (docs / "templates").mkdir(parents=True)
-    for f in ("handoff.md", "bug.md"):
+    for f in ("handoff.md", "bug.md", "data-dictionary.md", "normalization-proof.md", "review.md"):
         shutil.copy(SRC / "templates" / f, docs / "templates" / f)
     for f in ("LESSONS.md", "STATUS.md", "TASKS.md"):
         shutil.copy(SRC / "templates" / f, docs / f)
     proto = (SRC / "protocol" / "PROTOCOL.md.tmpl").read_text(encoding="utf-8")
     proto = proto.replace("{{OWNERSHIP_TABLE}}", render_ownership_table(own).rstrip())
     (docs / "PROTOCOL.md").write_text(proto, encoding="utf-8")
-    for d in ("handoffs", "context", "gates", "contracts", "03-design/prototypes", "05-qa/bugs", "10-design-review",
-              "11-verification"):
+    for d in ("handoffs", "context", "gates", "contracts", "02-architecture", "03-design/prototypes",
+              "05-qa/bugs", "08-reviews", "10-design-review", "11-verification"):
         (docs / d).mkdir(parents=True, exist_ok=True)
         (docs / d / ".gitkeep").write_text("", encoding="utf-8")
     (docs / "contracts" / "CHANGELOG.md").write_text("# Contract changelog\n\n"

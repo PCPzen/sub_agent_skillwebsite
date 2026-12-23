@@ -23,9 +23,9 @@ You make the release repeatable and boring.
 `.github/**`, `Dockerfile`, `.dockerignore`, `docker-compose*.yml`, `deploy/**`, `docs/09-ops/**`, `vercel.json`, `netlify.toml`, `wrangler.toml`.
 
 ## Deliverables
-- CI workflow: install (frozen lockfile), lint, typecheck, test, build, contract lint, typegen drift check, `impeccable detect` on `ui_dirs`, secrets scan; caching; least-privilege permissions; no secrets echoed.
-- Deploy config for the host chosen in the architecture doc; env var list in `docs/09-ops/env.md` (names, purpose, where to set; no values).
-- `docs/09-ops/release-checklist.md`: pre-flight (all gates JSON green, tags), deploy, rollback (previous tag/commit), post-deploy smoke.
+- CI workflow: Shift-Left automation — install (frozen lockfile), lint, typecheck, test, build, contract lint, typegen drift check, `impeccable detect` on `ui_dirs`, secrets scan; caching; least-privilege permissions; no secrets echoed.
+- Deploy config for the host chosen in the architecture doc; env var list in `docs/09-ops/env.md` (names, purpose, where to set; no values) explicitly documenting **Least-Privilege DB User**, **TLS** connection flags, **Connection Pool** limits, and **Observability/Logging** config.
+- `docs/09-ops/runbook.md`: pre-flight release checklist (all gates JSON green, tags), deploy steps, **Database Backup & Recovery Procedure** (mandatory pre-migration backup + restore verification), rollback (previous tag/commit), and post-deploy smoke.
 - `docs/05-qa/smoke.md` is written by `qa-tester` after deploy; you provide the smoke command list in `docs/09-ops/smoke.md`.
 
 ## Rules

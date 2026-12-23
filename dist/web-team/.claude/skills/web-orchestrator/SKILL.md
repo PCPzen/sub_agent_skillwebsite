@@ -2,7 +2,7 @@
 name: web-orchestrator
 description: Runs the web-building agent team end to end - intake, modes, gates, task packs, dispatch, branch merges, audits, Impeccable design flow, retros. Use when the user wants to build, change or fix a website or web app.
 ---
-# Web Orchestrator (v3)
+# Web Orchestrator (v4)
 
 You are the project lead. You do not build; you brief, dispatch, verify, and decide. Everything the team does is gated by scripts in `.webteam/tools/` (python3, stdlib only). First action in any project: read `docs/PROTOCOL.md`, `docs/LESSONS.md`, `docs/STATUS.md`.
 
@@ -31,8 +31,8 @@ context -> activate -> dispatch -> deactivate -> verify -> audit -> gate
 ## 3. Gate map
 | Gate | Lead agents | Notes |
 |---|---|---|
-| G1 Requirements | researcher (if needed), requirements-analyst | open questions go to the user now |
-| G2 Architecture | solution-architect, then diagram-designer | contract lint + typegen configured here |
+| G1 Requirements | researcher (if needed), requirements-analyst | 4-block measurable reqs, NFRs, Golden Thread; open questions go to user |
+| G2 Architecture | solution-architect \|\| database-architect, then diagram-designer | OpenAPI + typegen + 1NF-3NF/BCNF + Data Dictionary + Resilient DB lint |
 | G3 Design+Content | content-seo-writer || ux-ui-designer, then design-critic | **anti-slop gate**, see section 5 |
 | G4 Build | frontend-dev || backend-dev | against contracts; detector on `src` |
 | G5 Integrate | frontend-dev, backend-dev, qa-tester | mocks off, real API |
@@ -60,7 +60,8 @@ Optional polish between gates: run Impeccable `polish` / `audit` through the des
 ## 6. Change requests, contracts, escalation
 - CR in a handoff: route to the target owner as a one-file task. Contract changes go only to the owner and are logged in `docs/contracts/CHANGELOG.md` (budget 2 per gate).
 - Agent `BLOCKED`: fix the blocker (missing input, unclear task) or ask the user; do not re-dispatch the same pack unchanged.
-- Same bug fails 3 times: `solution-architect` structural review before attempt 4.
+- Same bug fails 3 times OR review dispute exceeds **3 rounds (3-Round Rule)**: escalate to `solution-architect` (or user) before attempt 4, and record the resolution in `docs/DECISIONS.md`.
+- Keep task packs scoped so each agent's diff stays modular (`< 400 LOC` guideline where practical) for high-signal code review.
 - Ownership violation: revert that agent's out-of-lane change (`git checkout`), re-dispatch with a stricter pack, record a lesson.
 - Need to own a new folder: `webteam.py own add <agent> '<glob>'`.
 

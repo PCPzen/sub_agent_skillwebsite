@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 .webteam/tools/ownership_guard.py",
+            "command": "python .webteam/tools/ownership_guard.py",
             "timeout": 10
           }
         ]

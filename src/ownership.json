@@ -2,7 +2,8 @@
   "agents": {
     "requirements-analyst": ["docs/01-requirements/**"],
     "researcher": ["docs/00-research/**"],
-    "solution-architect": ["docs/02-architecture/**", "docs/contracts/api.*", "docs/contracts/db.*", "docs/DECISIONS.md", "src/types/**"],
+    "solution-architect": ["docs/02-architecture/**", "docs/contracts/api.*", "docs/DECISIONS.md", "src/types/**"],
+    "database-architect": ["docs/contracts/db.*", "docs/02-architecture/data-dictionary.md", "docs/02-architecture/normalization-proof.md"],
     "diagram-designer": ["docs/diagrams/**"],
     "ux-ui-designer": ["docs/03-design/**", "docs/contracts/design-tokens.*", "DESIGN.md", "public/assets/icons/**", "public/favicon.ico"],
     "content-seo-writer": ["docs/04-content/**", "content/**", "i18n/messages/**", "public/images/**"],
@@ -22,14 +23,15 @@
     "docs/templates/**", "docs/PROTOCOL.md", "docs/LESSONS.md", "PRODUCT.md", "README.md"
   ],
   "exclusive": [
-    {"globs": ["src/app/api/**", "src/server/**", "src/api/**", "prisma/**", "db/**", "migrations/**", "drizzle/**"], "only": ["backend-dev", "debugger", "solution-architect"]}
+    {"globs": ["src/app/api/**", "src/server/**", "src/api/**", "prisma/**", "db/**", "migrations/**", "drizzle/**"], "only": ["backend-dev", "debugger", "solution-architect", "database-architect"]},
+    {"globs": ["docs/contracts/db.*", "docs/02-architecture/data-dictionary.md", "docs/02-architecture/normalization-proof.md"], "only": ["database-architect", "solution-architect"]}
   ],
   "shared": [
     {"globs": ["package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock"], "agents": ["solution-architect", "frontend-dev", "backend-dev", "devops-engineer", "debugger", "qa-tester"]},
     {"globs": ["tsconfig*.json", "**/*.config.{js,ts,mjs,cjs,json}", ".eslintrc*", ".prettierrc*", ".editorconfig", ".gitignore", ".nvmrc", ".npmrc"], "agents": ["solution-architect", "frontend-dev", "devops-engineer", "qa-tester", "debugger"]},
     {"globs": [".env.example"], "agents": ["solution-architect", "frontend-dev", "backend-dev", "devops-engineer"]},
     {"globs": ["webteam.config.json"], "agents": ["solution-architect", "devops-engineer"]},
-    {"globs": ["docs/contracts/CHANGELOG.md"], "agents": ["solution-architect", "ux-ui-designer"]},
+    {"globs": ["docs/contracts/CHANGELOG.md"], "agents": ["solution-architect", "database-architect", "ux-ui-designer"]},
     {"globs": ["docs/LESSONS.md"], "agents": ["debugger"]},
     {"globs": [".impeccable/**"], "agents": ["ux-ui-designer", "design-critic", "frontend-dev"]},
     {"globs": ["README.md"], "agents": ["devops-engineer", "content-seo-writer"]}

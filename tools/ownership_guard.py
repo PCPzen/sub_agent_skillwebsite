@@ -41,6 +41,9 @@ DANGEROUS_SHELL = [
     (r"\brm\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*r[a-zA-Z]*\s+(/|~|\.\.|\.git\b|\$HOME)", "recursive delete of a protected location"),
     (r"\bsudo\b", "sudo is not allowed"),
     (r"(curl|wget)[^|;]*\|\s*(sudo\s+)?(sh|bash|zsh)", "piping a download into a shell is not allowed"),
+    (r"(?i)\bDROP\s+DATABASE\b", "destructive DDL: DROP DATABASE is blocked"),
+    (r"(?i)\bDROP\s+SCHEMA\b", "destructive DDL: DROP SCHEMA is blocked"),
+    (r"(?i)\bTRUNCATE\s+TABLE\b", "destructive DDL: TRUNCATE TABLE is blocked in ad-hoc shell commands"),
 ]
 PROTECTED_SHELL = [r"\.webteam/(tools|ownership\.json|gates\.json)", r"(^|[\s/])\.agents?/", r"(^|[\s/])\.claude/",
                    r"(^|[\s/])\.env(\.(?!example)[\w.-]+)?(\s|$|['\"])"]

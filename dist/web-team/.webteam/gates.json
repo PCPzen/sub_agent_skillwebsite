@@ -16,20 +16,25 @@
       "title": "Requirements",
       "checks": [
         {"type": "files", "name": "PRD set", "paths": ["docs/01-requirements/PRD.md", "docs/01-requirements/user-stories.md", "docs/01-requirements/pages.md", "docs/01-requirements/glossary.md"], "min_bytes": 150},
+        {"type": "vague_requirements", "name": "requirements measurable (no vague adjectives)", "severity": "WARN"},
+        {"type": "traceability", "name": "Golden Thread: requirements traced to pages/diagrams", "severity": "WARN"},
         {"type": "handoffs", "name": "requirements handoff valid", "agents": ["requirements-analyst"]},
         {"type": "handoffs", "name": "research handoff valid (if used)", "agents": ["researcher"], "optional_agents": ["researcher"]}
       ]
     },
     "G2": {
-      "title": "Architecture, contracts, diagrams",
+      "title": "Architecture, contracts, DB rigor, diagrams",
       "modes": ["full"],
       "checks": [
         {"type": "files", "name": "contracts + decisions", "paths": ["docs/contracts/api.*", "docs/contracts/db.*", "docs/DECISIONS.md", "docs/02-architecture/*.md"], "min_bytes": 150},
+        {"type": "files", "name": "DB rigor package (Data Dictionary + Normalization)", "paths": ["docs/02-architecture/data-dictionary.md", "docs/02-architecture/normalization-proof.md"], "min_bytes": 150},
+        {"type": "db_schema_lint", "name": "Resilient DB schema lint"},
         {"type": "files", "name": "diagram sources", "paths": ["docs/diagrams/*.mmd"], "min_bytes": 30},
+        {"type": "traceability", "name": "Golden Thread: requirements traced to diagrams", "severity": "WARN"},
         {"type": "config_keys", "name": "project commands configured", "keys": ["lint", "build", "test"]},
         {"type": "cmd", "name": "OpenAPI lint", "key": "contract_lint", "optional": true},
         {"type": "typegen", "name": "generated types exist and match contract"},
-        {"type": "handoffs", "name": "architecture handoffs valid", "agents": ["solution-architect", "diagram-designer"]},
+        {"type": "handoffs", "name": "architecture + DB + diagram handoffs valid", "agents": ["solution-architect", "database-architect", "diagram-designer"]},
         {"type": "ownership", "name": "ownership audit"}
       ]
     },
@@ -59,6 +64,10 @@
         {"type": "forbid", "name": "no secrets in repo", "globs": ["**/*"], "allow_globs": ["**/*.lock", "package-lock.json", "docs/**"], "regex": "AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|ghp_[A-Za-z0-9]{30,}|sk_live_[A-Za-z0-9]{16,}|xox[bp]-[A-Za-z0-9-]{20,}", "message": "possible secret"},
         {"type": "forbid", "name": "ts suppressions (review)", "globs": ["src/**/*.{ts,tsx}"], "regex": "@ts-ignore|@ts-nocheck|eslint-disable(?!-next-line)", "severity": "WARN", "message": "suppressed checks"},
         {"type": "i18n", "name": "i18n keys used = keys defined", "mode": "coverage"},
+        {"type": "db_schema_lint", "name": "Resilient DB schema lint", "modes": ["full"]},
+        {"type": "sql_safety", "name": "SQL NULL safety (IS NULL / IS NOT NULL)", "modes": ["full"]},
+        {"type": "observability", "name": "backend observability & PII log masking", "modes": ["full"]},
+        {"type": "diff_size", "name": "PR/task diff size guideline (< 400 LOC)", "max_loc": 400, "severity": "WARN"},
         {"type": "impeccable", "name": "AI-slop detector on built UI", "dirs_keys": ["ui_dirs"], "max": 0},
         {"type": "handoffs", "name": "frontend handoff valid", "agents": ["frontend-dev"]},
         {"type": "handoffs", "name": "backend + devops handoffs valid", "agents": ["backend-dev", "devops-engineer"], "modes": ["full"]},
@@ -101,7 +110,8 @@
       "title": "Final review",
       "modes": ["full"],
       "checks": [
-        {"type": "frontmatter", "name": "review verdict", "file": "docs/08-reviews/review.md", "eq": {"verdict": "APPROVE"}},
+        {"type": "frontmatter", "name": "review verdict & 4-domain matrix", "file": "docs/08-reviews/review.md", "eq": {"verdict": "APPROVE", "functionality": "PASS", "security": "PASS", "performance": "PASS", "standards": "PASS"}, "max": {"must_fix": 0, "blockers": 0, "majors": 0}},
+        {"type": "diff_size", "name": "PR/task diff size guideline (< 400 LOC)", "max_loc": 400, "severity": "WARN"},
         {"type": "bugs", "name": "all blocker/major closed with lessons", "severities": ["S1", "S2"], "lessons": true},
         {"type": "lessons_size", "name": "LESSONS.md stays small", "max": 40},
         {"type": "handoffs", "name": "review handoff valid", "agents": ["code-reviewer"]}

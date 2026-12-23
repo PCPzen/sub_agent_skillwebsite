@@ -5,6 +5,7 @@ date: YYYY-MM-DD
 status: COMPLETED          # COMPLETED | BLOCKED | NEEDS_CR
 next_recommended_agent: gate-verifier
 assumptions_count: 0
+loc_changed: 0             # Target < 400 LOC per task/PR for effective review
 files_created:
   - ""
 files_modified:
@@ -16,7 +17,10 @@ change_requests:
 ---
 # Handoff: <agent> / <gate>
 
-## 1. Summary (max 5 lines)
+## 1. Context: Why & What (max 5 lines)
+- **Why (ticket / problem):**
+- **What (summary of change):**
+- **Visual Aids (UI changes only — Before/After screenshot or prototype path):** `N/A`
 
 ## 2. Inputs used
 - `path`: why it mattered

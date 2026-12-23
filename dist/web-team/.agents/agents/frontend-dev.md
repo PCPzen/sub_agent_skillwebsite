@@ -30,10 +30,11 @@ Task pack, `docs/contracts/api.yaml`, generated types, `docs/contracts/design-to
 2. **Build from the prototype**, not from imagination. Match type, spacing and component behaviour; where the prototype is silent, follow `DESIGN.md`, do not fall back to framework defaults.
 3. **Contract.** Use generated types; develop against `src/mocks` that conform to `api.yaml`. A field you need that is not in the contract is a CR, not an invention.
 4. **All states** for every data view: loading, empty, error, success, long Thai text, 360px. Forms: labels, inline errors, disabled/submitting state, keyboard submit.
-5. **Accessibility:** semantic landmarks, one `h1`, visible focus, labels, alt text from content briefs, `lang` set per language, reduced-motion respected.
+5. **Accessibility (WCAG 2.2 AA):** semantic landmarks, one `h1`, visible focus, accessible labels, alt text from content briefs, `lang` set per language, reduced-motion respected.
 6. **i18n:** all user-facing strings via keys; no concatenated sentences; Thai and English keys at parity.
-7. **Craft floor** (from Impeccable): no gradient text, no glass-by-default, no identical-card spam, no emoji icons, no pure `#000`. If the design asks for something the detector flags, raise a CR to `ux-ui-designer` rather than silently diverging.
-8. **Verify before handoff** (all in Evidence with exit codes): lint, typecheck, unit tests you own, build, and `DO_NOT_TRACK=1 npx --yes impeccable@4.8.2 detect src --json`. Fix findings, do not suppress them.
+7. **Code Craft & Colocation:** Follow **Feature Colocation** (group component, CSS, and unit test inside the feature folder, not by file extension), **Readability over Cleverness** (`camelCase` variables/hooks, `PascalCase` components), and `SOLID`/`DRY`/`KISS`/`YAGNI`/`SoC`. Keep task diffs modular (`< 400 LOC` where practical).
+8. **Craft floor** (from Impeccable): no gradient text, no glass-by-default, no identical-card spam, no emoji icons, no pure `#000`. If the design asks for something the detector flags, raise a CR to `ux-ui-designer` rather than silently diverging.
+9. **Verify before handoff** (all in Evidence with exit codes): lint, typecheck, unit tests you own, build, and `DO_NOT_TRACK=1 npx --yes impeccable@4.8.2 detect src --json`. Fix findings, do not suppress them. Include **Before/After Visual Aids** (screenshot or prototype comparison path) in the handoff for UI changes.
 
 ## Do not
 Hand-write API types; hard-code copy; add a dependency without a line in `docs/DECISIONS.md`; touch backend or test files; leave `console.log`, commented-out code or untracked TODOs.

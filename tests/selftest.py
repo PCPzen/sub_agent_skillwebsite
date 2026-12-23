@@ -23,8 +23,10 @@ def check(name, cond, detail=""):
 
 def sh(cmd, cwd, env=None, inp=None):
     e = dict(os.environ)
+    e["PYTHONUTF8"] = "1"
     e.update(env or {})
-    return subprocess.run(cmd, cwd=cwd, shell=isinstance(cmd, str), capture_output=True, text=True, input=inp, env=e)
+    return subprocess.run(cmd, cwd=cwd, shell=isinstance(cmd, str), capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", input=inp, env=e)
 
 
 def guard(proj, payload, env=None):
@@ -57,13 +59,15 @@ def main():
         check("build succeeds", r.returncode == 0, r.stderr[-300:])
         dist = tmp / "dist"
         agents = sorted((dist / ".agents/agents").glob("*.md"))
-        check("16 agents built for antigravity", len(agents) == 16, str(len(agents)))
-        check("16 agents built for claude", len(list((dist / ".claude/agents").glob("*.md"))) == 16)
+        check("17 agents built for antigravity", len(agents) == 17, str(len(agents)))
+        check("17 agents built for claude", len(list((dist / ".claude/agents").glob("*.md"))) == 17)
+        check("all 5 templates copied", all((dist / "docs/templates" / t).exists() for t in
+              ("handoff.md", "bug.md", "data-dictionary.md", "normalization-proof.md", "review.md")))
         bad = []
         valid_ag = {"view_file", "list_dir", "find_by_name", "grep_search", "write_to_file", "replace_file_content",
                     "multi_replace_file_content", "run_command", "search_web", "read_url_content", "generate_image"}
         for p in agents:
-            fm, _ = parse_frontmatter(p.read_text())
+            fm, _ = parse_frontmatter(p.read_text(encoding="utf-8"))
             if not isinstance(fm.get("tools"), list) or not set(fm["tools"]) <= valid_ag:
                 bad.append(p.name + ":tools")
             if fm.get("model") not in ("inherit", "flash", "pro"):
@@ -75,14 +79,17 @@ def main():
         check("antigravity frontmatter valid (tools list, model, policy)", not bad, ",".join(bad))
         bad = []
         for p in (dist / ".claude/agents").glob("*.md"):
-            fm, _ = parse_frontmatter(p.read_text())
+            fm, _ = parse_frontmatter(p.read_text(encoding="utf-8"))
             if not isinstance(fm.get("tools"), str) or any(t.strip() in valid_ag for t in fm["tools"].split(",")):
                 bad.append(p.name)
         check("claude agents use Claude tool names", not bad, ",".join(bad))
-        check("protocol ownership table rendered", "{{OWNERSHIP_TABLE}}" not in (dist / "docs/PROTOCOL.md").read_text()
-              and "frontend-dev" in (dist / "docs/PROTOCOL.md").read_text())
-        ux = (dist / ".agents/agents/ux-ui-designer.md").read_text()
+        check("protocol ownership table rendered", "{{OWNERSHIP_TABLE}}" not in (dist / "docs/PROTOCOL.md").read_text(encoding="utf-8")
+              and "frontend-dev" in (dist / "docs/PROTOCOL.md").read_text(encoding="utf-8"))
+        ux = (dist / ".agents/agents/ux-ui-designer.md").read_text(encoding="utf-8")
         check("ux-ui-designer wired to impeccable", "impeccable" in ux and "detect" in ux and "PRODUCT.md" in ux)
+        dba = (dist / ".agents/agents/database-architect.md").read_text(encoding="utf-8")
+        check("database-architect wired to normalization + resilient schema",
+              "normalization-proof.md" in dba and "data-dictionary.md" in dba and "UUIDv7" in dba and "TIMESTAMPTZ" in dba)
 
         print("== mock project + git")
         proj = tmp / "proj"
@@ -112,6 +119,14 @@ def main():
         check("shell write to tools denied", d == "deny", d)
         d, _ = guard(proj, cc("Bash", {"command": "npm run build"}, proj), env)
         check("normal shell allowed", d == "allow", d)
+        d, _ = guard(proj, cc("Bash", {"command": "psql -c 'DROP DATABASE prod;'"}, proj), {"WEBTEAM_AGENT": "backend-dev"})
+        check("DROP DATABASE denied by guard", d == "deny", d)
+        d, _ = guard(proj, cc("Bash", {"command": "mysql -e 'TRUNCATE TABLE users;'"}, proj), {"WEBTEAM_AGENT": "backend-dev"})
+        check("TRUNCATE TABLE denied by guard", d == "deny", d)
+        d, _ = guard(proj, cc("Write", {"file_path": str(proj / "docs/contracts/db.sql")}, proj), {"WEBTEAM_AGENT": "database-architect"})
+        check("database-architect allowed docs/contracts/db.sql", d == "allow", d)
+        d, _ = guard(proj, cc("Write", {"file_path": str(proj / "src/components/Btn.tsx")}, proj), {"WEBTEAM_AGENT": "database-architect"})
+        check("database-architect denied src/components", d == "deny", d)
         d, _ = guard(proj, cc("Write", {"file_path": str(proj / "docs/03-design/brief.md")}, proj), {"WEBTEAM_AGENT": "ux-ui-designer"})
         check("designer writes brief", d == "allow", d)
         d, _ = guard(proj, cc("Write", {"file_path": str(proj / "src/components/Hero.tsx")}, proj), {"WEBTEAM_AGENT": "ux-ui-designer"})
@@ -140,7 +155,7 @@ def main():
 
         print("== handoff verification")
         ho = proj / "docs/handoffs/01-frontend-dev.md"
-        good = (HERE / "tests/fixtures/handoff_good.md").read_text()
+        good = (HERE / "tests/fixtures/handoff_good.md").read_text(encoding="utf-8")
         ho.write_text(good)
         r = sh([sys.executable, ".webteam/tools/webteam.py", "verify", "--rerun", str(ho)], proj)
         check("good handoff verifies and re-runs", r.returncode == 0, r.stdout[-400:] + r.stderr[-300:])
@@ -171,6 +186,92 @@ def main():
         crit.write_text("---\ngate: G3\np0: 0\np1: 2\nscore_pct: 80\n---\nx\n")
         r = sh([sys.executable, ".webteam/tools/webteam.py", "gate", "G3", "--skip-impeccable", "--json"], proj)
         check("G3 fails on P1 critique", r.returncode != 0 and "p1" in r.stdout.lower(), r.stdout[-300:])
+
+        print("== v4 engineering & DB rigor gates")
+        # disable npx network commands in offline mock project so G2 runs locally
+        cfg_p = proj / "webteam.config.json"
+        cfg_d = json.loads(cfg_p.read_text(encoding="utf-8"))
+        cfg_d["commands"]["contract_lint"] = ""
+        cfg_d["commands"]["typegen"] = ""
+        cfg_p.write_text(json.dumps(cfg_d, indent=2), encoding="utf-8")
+        # 1. db_schema_lint (G2)
+        bad_sql = proj / "docs/contracts/db.sql"
+        bad_sql.write_text("CREATE TABLE users (id INT PRIMARY KEY, is_deleted BOOLEAN, price FLOAT, phone INT);\n")
+        r = sh([sys.executable, ".webteam/tools/webteam.py", "gate", "G2", "--json"], proj)
+        j = json.loads(r.stdout)
+        db_res = next(x for x in j["results"] if x["check"] == "Resilient DB schema lint")
+        check("db_schema_lint fails fragile schema (is_deleted/FLOAT/phone INT)",
+              db_res["status"] == "FAIL" and "is_deleted" in db_res["detail"] and "DECIMAL" in db_res["detail"], db_res["detail"])
+
+        good_sql = (
+            "CREATE TABLE users (\n"
+            "  id UUID PRIMARY KEY,\n"
+            "  phone VARCHAR(20) NOT NULL,\n"
+            "  price DECIMAL(10,2) NOT NULL,\n"
+            "  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),\n"
+            "  deleted_at TIMESTAMPTZ NULL\n"
+            ");\n"
+        )
+        bad_sql.write_text(good_sql)
+        r = sh([sys.executable, ".webteam/tools/webteam.py", "gate", "G2", "--json"], proj)
+        j = json.loads(r.stdout)
+        db_res = next(x for x in j["results"] if x["check"] == "Resilient DB schema lint")
+        check("db_schema_lint passes resilient schema", db_res["status"] == "PASS", db_res["detail"])
+
+        # 2. sql_safety & observability (G4)
+        (proj / "src/server").mkdir(parents=True, exist_ok=True)
+        srv = proj / "src/server/users.ts"
+        srv.write_text("export const q = 'SELECT * FROM users WHERE deleted_at = NULL';\nlogger.info({ password: req.body.password });\n")
+        r = sh([sys.executable, ".webteam/tools/webteam.py", "gate", "G4", "--skip-impeccable", "--json"], proj)
+        j = json.loads(r.stdout)
+        sql_res = next(x for x in j["results"] if "SQL NULL safety" in x["check"])
+        obs_res = next(x for x in j["results"] if "observability" in x["check"].lower())
+        check("sql_safety catches WHERE = NULL", sql_res["status"] == "FAIL", sql_res["detail"])
+        check("observability catches PII/password in logs", obs_res["status"] == "FAIL", obs_res["detail"])
+
+        srv.write_text("export const q = 'UPDATE users SET deleted_at = NULL WHERE id = $1 AND deleted_at IS NOT NULL';\nlogger.info({ userId: id });\n")
+        r = sh([sys.executable, ".webteam/tools/webteam.py", "gate", "G4", "--skip-impeccable", "--json"], proj)
+        j = json.loads(r.stdout)
+        sql_res = next(x for x in j["results"] if "SQL NULL safety" in x["check"])
+        obs_res = next(x for x in j["results"] if "observability" in x["check"].lower())
+        check("sql_safety allows SET = NULL and IS NOT NULL", sql_res["status"] == "PASS", sql_res["detail"])
+        check("observability passes structured logger without PII", obs_res["status"] == "PASS", obs_res["detail"])
+
+        # 3. vague_requirements & traceability (G1)
+        req_dir = proj / "docs/01-requirements"
+        req_dir.mkdir(parents=True, exist_ok=True)
+        (req_dir / "PRD.md").write_text("# PRD\n- REQ-001: ระบบต้องค้นหาได้เร็วๆ และใช้ง่าย\n- REQ-002: แสดงผลภายใน 1.5 วินาที\n" + "x" * 150, encoding="utf-8")
+        (req_dir / "user-stories.md").write_text("# Stories\n- US-001: As a user...\n" + "x" * 150, encoding="utf-8")
+        (req_dir / "pages.md").write_text("# Pages\n- /search (REQ-001, US-001)\n" + "x" * 150, encoding="utf-8")
+        (req_dir / "glossary.md").write_text("# Glossary\n- User: ...\n" + "x" * 150, encoding="utf-8")
+        r = sh([sys.executable, ".webteam/tools/webteam.py", "gate", "G1", "--json"], proj)
+        j = json.loads(r.stdout)
+        vq = next(x for x in j["results"] if "measurable" in x["check"].lower())
+        tr = next(x for x in j["results"] if "golden thread" in x["check"].lower())
+        check("vague_requirements warns on unmeasurable Thai adjectives", vq["status"] == "WARN", vq["detail"])
+        check("traceability warns on orphan REQ-002", tr["status"] == "WARN" and "REQ-002" in tr["detail"], tr["detail"])
+
+        (req_dir / "PRD.md").write_text("# PRD\n- REQ-001: เมื่อผู้ใช้กดค้นหา ระบบแสดงผลภายใน 1.5 วินาที (NFR-001)\n" + "x" * 150, encoding="utf-8")
+        r = sh([sys.executable, ".webteam/tools/webteam.py", "gate", "G1", "--json"], proj)
+        j = json.loads(r.stdout)
+        vq = next(x for x in j["results"] if "measurable" in x["check"].lower())
+        tr = next(x for x in j["results"] if "golden thread" in x["check"].lower())
+        check("vague_requirements passes measurable 4-block requirement", vq["status"] == "PASS", vq["detail"])
+        check("traceability passes when all IDs linked", tr["status"] == "PASS", tr["detail"])
+
+        # 4. G7 4-domain review matrix frontmatter
+        rev = proj / "docs/08-reviews/review.md"
+        rev.write_text("---\ngate: G7\nverdict: APPROVE\nfunctionality: PASS\nsecurity: PASS\nperformance: FAIL\nstandards: PASS\nmust_fix: 1\nblockers: 0\nmajors: 0\n---\n")
+        r = sh([sys.executable, ".webteam/tools/webteam.py", "gate", "G7", "--json"], proj)
+        j = json.loads(r.stdout)
+        rv = next(x for x in j["results"] if "4-domain" in x["check"].lower())
+        check("G7 fails when performance=FAIL or must_fix>0", rv["status"] == "FAIL", rv["detail"])
+
+        rev.write_text("---\ngate: G7\nverdict: APPROVE\nfunctionality: PASS\nsecurity: PASS\nperformance: PASS\nstandards: PASS\nmust_fix: 0\nblockers: 0\nmajors: 0\n---\n")
+        r = sh([sys.executable, ".webteam/tools/webteam.py", "gate", "G7", "--json"], proj)
+        j = json.loads(r.stdout)
+        rv = next(x for x in j["results"] if "4-domain" in x["check"].lower())
+        check("G7 passes when all 4 domains PASS and must_fix=0", rv["status"] == "PASS", rv["detail"])
 
         print("== impeccable detector")
         if no_imp:

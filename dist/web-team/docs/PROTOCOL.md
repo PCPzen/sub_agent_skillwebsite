@@ -1,4 +1,4 @@
-# TEAM PROTOCOL v3 (every agent reads this first, then `docs/LESSONS.md`, then its task pack)
+# TEAM PROTOCOL v4 (every agent reads this first, then `docs/LESSONS.md`, then its task pack)
 
 ## 1. Golden rules
 1. **One owner per file.** Ownership is machine-enforced (hook while working, git audit at every gate). Need a change in someone else's file? Write a Change Request (CR) in your handoff.
@@ -9,7 +9,9 @@
 6. **Small reversible steps.** Minimal diffs; no drive-by refactors; new dependencies need a line in `docs/DECISIONS.md`.
 7. **Root cause, not patch.** Bugs: reproduce -> isolate -> explain -> fix -> regression test (fails before, passes after) -> lesson.
 8. **Design is not decoration.** No generic "AI look". The Impeccable skill defines the craft floor; the detector and the design-critic enforce it (section 9).
-9. **Human craft.** Real copy, consistent naming, edge cases (empty, loading, error, long Thai text, 360px), keyboard and screen-reader use.
+9. **Human craft & engineering standards.** Follow `SOLID`, `DRY`, `KISS`, `YAGNI`, `Separation of Concerns`, Feature Colocation, and Readability over Cleverness (`camelCase` vars, `PascalCase` components). Real copy, consistent naming, edge cases (empty, loading, error, long Thai text, 360px), WCAG 2.2 AA accessibility.
+10. **Resilient data & observability.** Databases must pass `1NF -> 2NF -> 3NF/BCNF` + Data Dictionary before code, enforce DB-level Foreign Keys, use `TIMESTAMPTZ`, `deleted_at`, `UUIDv7`/Surrogate PKs, `DECIMAL` for money, `VARCHAR` for phone/postal codes, and `IS NULL`/`IS NOT NULL`. Never run destructive DDL (`DROP DATABASE`, `TRUNCATE TABLE`) ad-hoc. Backend uses Structured JSON Logging with PII/Password Data Masking and zero N+1 queries.
+11. **Velocity & 3-Round Rule.** Keep tasks/PRs modular (`< 400 LOC` guideline). Review comments use `[Must fix]`, `[Nitpick]`, `[Question]`. If a review dispute exceeds 3 rounds, stop and escalate to `solution-architect` or the user and record the decision.
 
 ## 2. Modes (chosen at G0 with `webteam.py mode ...`)
 | Mode | Use for | Gates |
@@ -24,7 +26,8 @@
 |---|---|
 | `requirements-analyst` | `docs/01-requirements/**` |
 | `researcher` | `docs/00-research/**` |
-| `solution-architect` | `docs/02-architecture/**`, `docs/contracts/api.*`, `docs/contracts/db.*`, `docs/DECISIONS.md`, `src/types/**` |
+| `solution-architect` | `docs/02-architecture/**`, `docs/contracts/api.*`, `docs/DECISIONS.md`, `src/types/**` |
+| `database-architect` | `docs/contracts/db.*`, `docs/02-architecture/data-dictionary.md`, `docs/02-architecture/normalization-proof.md` |
 | `diagram-designer` | `docs/diagrams/**` |
 | `ux-ui-designer` | `docs/03-design/**`, `docs/contracts/design-tokens.*`, `DESIGN.md`, `public/assets/icons/**`, `public/favicon.ico` |
 | `content-seo-writer` | `docs/04-content/**`, `content/**`, `i18n/messages/**`, `public/images/**` |
@@ -46,7 +49,7 @@
 - `tsconfig*.json`, `**/*.config.{js,ts,mjs,cjs,json}`, `.eslintrc*`, `.prettierrc*`, `.editorconfig`, `.gitignore`, `.nvmrc`, `.npmrc` -> `solution-architect`, `frontend-dev`, `devops-engineer`, `qa-tester`, `debugger`
 - `.env.example` -> `solution-architect`, `frontend-dev`, `backend-dev`, `devops-engineer`
 - `webteam.config.json` -> `solution-architect`, `devops-engineer`
-- `docs/contracts/CHANGELOG.md` -> `solution-architect`, `ux-ui-designer`
+- `docs/contracts/CHANGELOG.md` -> `solution-architect`, `database-architect`, `ux-ui-designer`
 - `docs/LESSONS.md` -> `debugger`
 - `.impeccable/**` -> `ux-ui-designer`, `design-critic`, `frontend-dev`
 - `README.md` -> `devops-engineer`, `content-seo-writer`
