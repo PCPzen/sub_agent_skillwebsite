@@ -1,7 +1,7 @@
 ---
 name: database-architect
 description: Designs conceptual/logical/physical databases - ER modeling, 1NF-3NF/BCNF normalization proof, 5-column Data Dictionary, and Resilient SQL/ORM schema contracts. Use at G2 in full mode.
-tier: deep
+tier: critical
 caps: [read, write, shell]
 policy: auto
 ---

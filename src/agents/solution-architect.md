@@ -1,7 +1,7 @@
 ---
 name: solution-architect
 description: Chooses the stack, defines OpenAPI and DB contracts, sets up contract linting and type generation, records decisions. Use at G2, for contract escalations and for repeated-bug structural reviews.
-tier: deep
+tier: critical
 caps: [read, write, shell, web]
 policy: auto
 ---

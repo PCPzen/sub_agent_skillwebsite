@@ -1,9 +1,9 @@
-# TEAM PROTOCOL v4 (every agent reads this first, then `docs/LESSONS.md`, then its task pack)
+# TEAM PROTOCOL v4 (core rules & relevant lessons are inlined into `docs/context/<agent>.md`)
 
 ## 1. Golden rules
 1. **One owner per file.** Ownership is machine-enforced (hook while working, git audit at every gate). Need a change in someone else's file? Write a Change Request (CR) in your handoff.
-2. **Contracts before code.** API (`docs/contracts/api.yaml`), DB, design tokens and shared types are written by their owner before anyone builds on them. Code that disagrees with a contract is a bug in the code unless a CR amends the contract. Types are *generated* from the OpenAPI file, never hand-copied.
-3. **Clean start.** You remember nothing. Your briefing is: this file, `docs/LESSONS.md`, and your task pack `docs/context/<agent>.md` (goal, inputs, outputs, acceptance). Missing pack or missing input = `BLOCKED`, do not guess.
+2. **Contracts before code.** API (`docs/contracts/api.yaml` or `prisma/schema.prisma` + TS types in `nextjs-app-router` stack), DB, design tokens and shared types are written by their owner before anyone builds on them. Code that disagrees with a contract is a bug in the code unless a CR amends the contract.
+3. **Clean start (Inline Pack).** You remember nothing. `webteam.py context` inlines core rules and your tagged lessons from `docs/LESSONS.md` directly into `docs/context/<agent>.md`. Missing pack or missing input = `BLOCKED`, do not guess.
 4. **Evidence, not claims.** "Done" means commands were run and their exit codes are in the handoff (section 6). A second agent (`gate-verifier`) re-runs them.
 5. **No invented facts.** Versions, APIs, flags, statistics, prices, quotes: check the registry / official docs / source file. Unknown = `ASSUMPTION-nn` (+ `[PLACEHOLDER: ...]` in user-facing copy).
 6. **Small reversible steps.** Minimal diffs; no drive-by refactors; new dependencies need a line in `docs/DECISIONS.md`.
@@ -17,7 +17,8 @@
 | Mode | Use for | Gates |
 |---|---|---|
 | `lean` | static sites, landing pages, 1-5 pages, no backend | G0 G1 G3 G4 G6 G9 |
-| `full` | apps with accounts, database, API | G0 ... G9 |
+| `full` | greenfield apps with accounts, database, API | G0 ... G9 |
+| `feature` | fast-track new feature in an existing project | F1 G4 G6 |
 | `bugfix` | fixing/adjusting an existing project | BF |
 
 ## 3. Ownership
@@ -32,7 +33,7 @@
 | `ux-ui-designer` | `docs/03-design/**`, `docs/contracts/design-tokens.*`, `DESIGN.md`, `public/assets/icons/**`, `public/favicon.ico` |
 | `content-seo-writer` | `docs/04-content/**`, `content/**`, `i18n/messages/**`, `public/images/**` |
 | `frontend-dev` | `src/app/**`, `src/pages/**`, `src/layouts/**`, `src/components/**`, `src/features/**`, `src/styles/**`, `src/mocks/**`, `src/hooks/**`, `src/lib/**`, `src/client/**`, `src/store/**`, `src/assets/**`, `index.html`, `public/fonts/**`, `public/*.txt`, `public/*.xml`, `public/*.webmanifest`, `public/manifest.json` |
-| `backend-dev` | `src/server/**`, `src/api/**`, `src/app/api/**`, `src/db/**`, `prisma/**`, `db/**`, `drizzle/**`, `migrations/**` |
+| `backend-dev` | `src/server/**`, `src/api/**`, `src/app/api/**`, `src/actions/**`, `src/db/**`, `prisma/**`, `db/**`, `drizzle/**`, `migrations/**` |
 | `qa-tester` | `tests/**`, `e2e/**`, `docs/05-qa/**`, `__tests__/**` |
 | `security-reviewer` | `docs/06-security/**` |
 | `a11y-perf-auditor` | `docs/07-audits/**` |
@@ -56,7 +57,7 @@
 
 **Never writable by any agent:** `.git/**`, `.env`, `.env.*`, `**/node_modules/**`, `.webteam/tools/**`, `.webteam/ownership.json`, `.webteam/gates.json`, `.webteam/state/**`, `.agents/**`, `.agent/**`, `.claude/**` (except `.env.example`)
 <!-- OWNERSHIP_TABLE_END -->
-Exclusive lanes: `src/app/api/**`, `src/server/**`, `src/api/**`, DB and migrations are backend-only (plus architect/debugger). Unit tests live next to the code they test and belong to that code's owner; `tests/**` and `e2e/**` belong to `qa-tester`. The `debugger` may touch source only for the ticket it was given and must list every file in the ticket and handoff.
+Exclusive lanes: `src/app/api/**`, `src/actions/**`, `src/server/**`, `src/api/**`, DB and migrations are backend-only (plus architect/debugger). Unit tests live next to the code they test and belong to that code's owner; `tests/**` and `e2e/**` belong to `qa-tester`. The `debugger` may touch source only for the ticket it was given and must list every file in the ticket and handoff.
 
 ## 4. Gates (run by script: `python3 .webteam/tools/webteam.py gate G4`)
 ```

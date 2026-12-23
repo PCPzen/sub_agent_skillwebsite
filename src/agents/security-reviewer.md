@@ -1,7 +1,7 @@
 ---
 name: security-reviewer
 description: Reviews code, config and dependencies for vulnerabilities (OWASP-style), secrets and unsafe headers; reports with counts the gate reads. Use at G6 (full mode).
-tier: deep
+tier: critical
 caps: [read, write, shell]
 policy: sandbox
 ---

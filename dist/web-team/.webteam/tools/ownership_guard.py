@@ -27,11 +27,11 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import Ownership, load_json, now_iso, root_from_script  # noqa: E402
 
-AG_WRITE = {"write_to_file", "replace_file_content", "multi_replace_file_content"}
+AG_WRITE = {"write_file", "edit_file", "write_to_file", "replace_file_content", "multi_replace_file_content"}
 CC_WRITE = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 AG_SHELL = {"run_command"}
 CC_SHELL = {"Bash"}
-PATH_KEYS = ["TargetFile", "AbsolutePath", "FilePath", "file_path", "path", "target_file", "notebook_path"]
+PATH_KEYS = ["Path", "TargetFile", "AbsolutePath", "FilePath", "file_path", "path", "target_file", "notebook_path"]
 AGENT_KEYS = ["agent_type", "agentType", "agentName", "agent_name", "subagent_type", "subagentType", "agent"]
 
 DANGEROUS_SHELL = [

@@ -64,7 +64,8 @@ def main():
         check("all 5 templates copied", all((dist / "docs/templates" / t).exists() for t in
               ("handoff.md", "bug.md", "data-dictionary.md", "normalization-proof.md", "review.md")))
         bad = []
-        valid_ag = {"view_file", "list_dir", "find_by_name", "grep_search", "write_to_file", "replace_file_content",
+        valid_ag = {"read_file", "view_file", "list_dir", "find_by_name", "grep_search",
+                    "write_file", "edit_file", "write_to_file", "replace_file_content",
                     "multi_replace_file_content", "run_command", "search_web", "read_url_content", "generate_image"}
         for p in agents:
             fm, _ = parse_frontmatter(p.read_text(encoding="utf-8"))
@@ -103,6 +104,10 @@ def main():
         check("frontend-dev may write src/components (antigravity payload)", d == "allow", d)
         d, _ = guard(proj, ag("write_to_file", {"TargetFile": str(proj / "src/server/x.ts")}, proj), env)
         check("frontend-dev denied src/server", d == "deny", d)
+        d, _ = guard(proj, ag("write_file", {"Path": str(proj / "src/actions/auth.ts")}, proj), env)
+        check("v4: frontend-dev denied src/actions (new AG write_file + Path)", d == "deny", d)
+        d, _ = guard(proj, ag("edit_file", {"Path": str(proj / "src/actions/auth.ts")}, proj), {"WEBTEAM_AGENT": "backend-dev"})
+        check("v4: backend-dev allowed src/actions (new AG edit_file + Path)", d == "allow", d)
         d, _ = guard(proj, cc("Write", {"file_path": str(proj / "src/server/x.ts")}, proj), env)
         check("frontend-dev denied src/server (claude payload)", d == "deny", d)
         d, _ = guard(proj, cc("Edit", {"file_path": str(proj / ".agents/agents/x.md")}, proj), env)
@@ -176,6 +181,11 @@ def main():
         check("gate JSON written", (proj / "docs/gates/G0.json").exists())
 
         # forbid / raw colour check at G4 through gate_check on a tiny project
+        cfg_p = proj / "webteam.config.json"
+        cfg_d = json.loads(cfg_p.read_text(encoding="utf-8"))
+        cfg_d["commands"]["typecheck"] = ""
+        cfg_d["commands"]["lint"] = "node -e \"process.exit(0)\""
+        cfg_p.write_text(json.dumps(cfg_d, indent=2), encoding="utf-8")
         (proj / "src/components/A.tsx").write_text("export const A = () => <p style={{color:'#ff00aa'}}>x</p>\n")
         r = sh([sys.executable, ".webteam/tools/webteam.py", "gate", "G4", "--skip-impeccable", "--json"], proj)
         txt = r.stdout
@@ -272,6 +282,43 @@ def main():
         j = json.loads(r.stdout)
         rv = next(x for x in j["results"] if "4-domain" in x["check"].lower())
         check("G7 passes when all 4 domains PASS and must_fix=0", rv["status"] == "PASS", rv["detail"])
+
+        # v4: feature mode, inline tagged lessons, route-failures, and gate cache
+        print("== v4 upgrades (feature mode, inline lessons, route-failures, cache)")
+        r = sh([sys.executable, ".webteam/tools/webteam.py", "mode", "feature"], proj)
+        check("v4: feature mode supported", r.returncode == 0)
+        (proj / "docs/context").mkdir(parents=True, exist_ok=True)
+        (proj / "docs/context/feature-spec.md").write_text("# Feature Spec\n" + "Add tenant billing export. " * 10)
+        r = sh([sys.executable, ".webteam/tools/webteam.py", "gate", "F1"], proj)
+        check("v4: F1 gate passes in feature mode", r.returncode == 0, r.stdout[-300:])
+
+        (proj / "docs/LESSONS.md").write_text(
+            "# Lessons\n- [frontend] Always use var(--token)\n- [backend] Validate server action auth\n- [all] Run build before handoff\n",
+            encoding="utf-8",
+        )
+        r = sh([sys.executable, ".webteam/tools/webteam.py", "context", "frontend-dev", "--gate", "G4",
+                "--inputs", "docs/context/feature-spec.md", "--outputs", "src/components/A.tsx", "--acceptance", "ok"], proj)
+        pack_txt = (proj / "docs/context/frontend-dev.md").read_text(encoding="utf-8")
+        check("v4: inline task pack filters lessons by tag",
+              "var(--token)" in pack_txt and "Run build before handoff" in pack_txt and "Validate server action auth" not in pack_txt)
+
+        r = sh([sys.executable, ".webteam/tools/webteam.py", "route-failures", "G4"], proj)
+        check("v4: route-failures auto-generates frontend-dev fix pack",
+              r.returncode == 0 and "frontend-dev" in r.stdout and (proj / "docs/context/frontend-dev.md").exists(), r.stdout[-300:])
+
+        # Cache test using a fast custom build/test config
+        cfg_p = proj / "webteam.config.json"
+        cfg_d = json.loads(cfg_p.read_text(encoding="utf-8"))
+        cfg_d["stack"] = "nextjs-app-router"
+        cfg_d["i18n"]["enabled"] = False
+        cfg_d["commands"]["lint"] = "node -e \"process.exit(0)\""
+        cfg_d["commands"]["typecheck"] = "node -e \"process.exit(0)\""
+        cfg_d["commands"]["test"] = "node -e \"process.exit(0)\""
+        cfg_d["commands"]["build"] = "node -e \"process.exit(0)\""
+        cfg_p.write_text(json.dumps(cfg_d, indent=2), encoding="utf-8")
+        sh([sys.executable, ".webteam/tools/webteam.py", "gate", "G4", "--skip-impeccable"], proj)
+        r2 = sh([sys.executable, ".webteam/tools/webteam.py", "gate", "G4", "--skip-impeccable", "--json"], proj)
+        check("v4: parallel gate + git-tree cache hits on 2nd run", "(cached)" in r2.stdout, r2.stdout[-400:])
 
         print("== impeccable detector")
         if no_imp:
